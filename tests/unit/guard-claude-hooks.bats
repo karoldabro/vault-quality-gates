@@ -52,6 +52,49 @@ edit_hook() {  # edit_hook <cwd> <file>
     [ "$status" -eq 2 ] && [[ "$output" == *'deploys'* ]]
 }
 
+# notes_repo: a gated project vault directly under ~/vault may push master; nothing else changes.
+gated_vault() {  # gated_vault <dir> — a gated repo on master with an upstream-free origin
+    git init -q -b master "$1"
+    printf '#!/bin/sh\n# vault-guard-start\n' > "$1/.git/hooks/pre-push"
+}
+
+@test "notes_repo: guard-bash lets a gated vault under ~/vault push master" {
+    export HOME="$WORK/home"; gated_vault "$HOME/vault/notes"
+    local c
+    for c in 'git push origin master' 'git push' 'git push origin HEAD' "git -C $HOME/vault/notes push origin master"; do
+        run bash_hook "$HOME/vault/notes" "$c"
+        [ "$status" -eq 0 ] || { echo "denied: $c -> $output"; return 1; }
+    done
+}
+
+@test "notes_repo: force, delete and every-branch pushes stay denied in a vault" {
+    export HOME="$WORK/home"; gated_vault "$HOME/vault/notes"
+    local c
+    for c in 'git push --force origin master' 'git push origin +master' 'git push --delete origin master' 'git push --all'; do
+        run bash_hook "$HOME/vault/notes" "$c"
+        [ "$status" -eq 2 ] || { echo "allowed: $c"; return 1; }
+    done
+}
+
+@test "notes_repo: a gated repo nested deeper or outside ~/vault still may not push master" {
+    export HOME="$WORK/home"
+    gated_vault "$HOME/vault/group/deep"; gated_vault "$HOME/code"
+    run bash_hook "$HOME/vault/group/deep" 'git push origin master'
+    [ "$status" -eq 2 ] && [[ "$output" == *'deploys'* ]]
+    run bash_hook "$HOME/code" 'git push origin master'
+    [ "$status" -eq 2 ] && [[ "$output" == *'deploys'* ]]
+}
+
+@test "notes_repo: a symlink under ~/vault into a code repo still may not push master" {
+    export HOME="$WORK/home"; gated_vault "$HOME/code"; mkdir -p "$HOME/code/vault" "$HOME/vault"
+    ln -s "$HOME/code/vault" "$HOME/vault/code"
+    ln -s "$HOME/code" "$HOME/vault/whole"
+    run bash_hook "$HOME/vault/code" 'git push origin master'
+    [ "$status" -eq 2 ] && [[ "$output" == *'deploys'* ]]
+    run bash_hook "$HOME/vault/whole" 'git push origin master'
+    [ "$status" -eq 2 ] && [[ "$output" == *'deploys'* ]]
+}
+
 @test "guard-bash lets git rules pass in a repo without the gate hook" {
     run bash_hook "$WORK/plain" 'git commit -n -m x'
     [ "$status" -eq 0 ]

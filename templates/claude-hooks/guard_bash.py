@@ -3,15 +3,16 @@
 The git and HUSKY rules bind only when the command acts on a gated repo (gated.py). The qg and
 guard.sh rules bind in every repo, and so do two push rules: a push from a checkout whose
 quality/checks.tsv at HEAD holds push rows and no vault-guard pre-push, and a `gh api` write that moves a ref or merges
-on GitHub. Every other command runs unchecked; the repo's own pre-commit and pre-push hooks still
-judge each commit and push."""
+on GitHub. A push to a deploy branch is allowed from a project vault directly under ~/vault, where
+nothing deploys (notes_repo). Every other command runs unchecked; the repo's own pre-commit and
+pre-push hooks still judge each commit and push."""
 import json, os, re, shlex, stat, subprocess, sys, time
 
 # python3 -I leaves the script's folder off sys.path; the modules beside this file are put back.
 sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
 try:
     from shell_lexer import Lexer
-    from gated import is_gated, is_git_dir, push_unguarded
+    from gated import is_gated, is_git_dir, push_unguarded, repo_root
 except Exception as e:  # exit 1 would let the command run; a hook that cannot load denies
     sys.stderr.write(f'guard-bash: denied: cannot load the rules ({type(e).__name__}: {e})\n')
     sys.exit(2)
@@ -148,6 +149,14 @@ def push_branch(repo):
     return current_branch(repo)
 
 
+def notes_repo(repo):
+    """True when the repo's root is a project vault: a folder directly under ~/vault, by real path.
+    Nothing deploys from a notes repo, so its master is not a deploy branch. A symlink under ~/vault
+    into a code repo resolves to that code repo and stays bound. Every other push rule still binds."""
+    root = repo_root(repo)
+    return root is not None and os.path.dirname(root) == os.path.realpath(os.path.expanduser('~/vault'))
+
+
 def check_push(rest, repo):
     if push_unguarded(repo):
         raise Unguarded(f'{os.path.realpath(repo)} has push rows in quality/checks.tsv at HEAD but no vault-guard pre-push hook, '
@@ -174,7 +183,7 @@ def check_push(rest, repo):
             dst = dst.removeprefix('refs/heads/')
             if dst == 'HEAD':
                 dst = current_branch(repo)
-        if dst in DEPLOY_BRANCHES:
+        if dst in DEPLOY_BRANCHES and not notes_repo(repo):
             raise PushDeny(f'git push to {dst} deploys', 'Push a branch and let the operator merge it')
         if dst.startswith('hotfix/') and 'hotfix' not in granted():
             raise PushDeny(f'git push to {dst} skips the push rows, and no operator grant names hotfix', HOTFIX)

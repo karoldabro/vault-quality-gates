@@ -66,7 +66,11 @@ operator's merge flow catches it.
   `-o`/`--push-option`, `--receive-pack` or `--exec`;
 - `git push` whose target branch is `master`, `main`, `develop` or `development`, because a push
   there deploys. A bare `git push` targets the branch `@{push}` names, else the current branch;
-  `HEAD` targets the current branch;
+  `HEAD` targets the current branch. A repo whose root, by real path, sits directly under `~/vault`
+  is a project vault, where nothing deploys, and is exempt from this one rule (`notes_repo` in
+  `templates/claude-hooks/guard_bash.py`). A symlink there into a code repo resolves to the code repo
+  and stays bound. Known gap: an agent that clones a code repo directly under `~/vault` can push its
+  `master`;
 - `git push` whose target is a `hotfix/*` branch while no live operator grant names `hotfix`. The
   deny names `qg grant --agent hotfix`. `pre-push` refuses the same push by its real remote ref
   (`vault/architecture/guard-push-pass.md` `## The hotfix refusal`), so a reroute this rule misses
