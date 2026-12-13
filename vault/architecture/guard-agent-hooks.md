@@ -82,8 +82,13 @@ operator's merge flow catches it.
   pass);
 - *every repo*: `git push` from a checkout whose `quality/checks.tsv` at `HEAD` holds a push row
   (a v2 `on` cell with a push token, a v1 `scope` of `release` or `both`) while the `pre-push` git
-  runs (after `core.hooksPath`) lacks `# vault-guard-start`; the deny names
-  `qg hooks install` for the operator. `push_unguarded` in `gated.py` decides it;
+  runs (after `core.hooksPath`) lacks `# vault-guard-start`, unless the repo's own config
+  (`git config --local`, shared by its worktrees) sets `vault-guard.pushGate` to a false boolean;
+  a global or system value and an unreadable value keep the rule on. The deny names
+  `git config vault-guard.pushGate off` for the operator. `push_unguarded` in `gated.py` decides
+  it; the branch, force, delete, mirror, no-verify, push-option and hotfix rules above still bind;
+- *every repo*: `git config` that sets or unsets `vault-guard.pushGate` at any scope (reads with
+  `--get`, `get` or `--list` pass);
 - `git config` that sets or unsets `core.hooksPath` or a `hook.*` key, and `git -c` with one;
 - assigning, exporting or passing through `env` `HUSKY=0`, any `GUARD_*` or `QG_*` name, or
   `GIT_CONFIG_COUNT`, `GIT_CONFIG_KEY_*`, `GIT_CONFIG_VALUE_*`, `GIT_CONFIG_PARAMETERS`,

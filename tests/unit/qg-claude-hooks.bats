@@ -428,7 +428,7 @@ checks_at() {
     printf '#!/bin/sh\n# vault-guard-start\n' > "$real/gated/.git/hooks/pre-push"
     cd "$real/unhooked" || return 1
     bash_case deny 'git push origin feature'
-    [[ "$(bash_err 'git push origin feature')" == *'no vault-guard pre-push hook'*'Ask the operator to run `qg hooks install` in that checkout.' ]]
+    [[ "$(bash_err 'git push origin feature')" == *'no vault-guard pre-push hook'*'qg hooks install writes no pre-push; ask the operator to run `git config vault-guard.pushGate off` in that repo to push without a push gate.' ]]
     cd "$real/plain" || return 1
     bash_case allow 'git push origin feature'
     bash_case deny "git -C $real/unhooked push origin feature"
@@ -442,6 +442,62 @@ checks_at() {
     bash_case deny 'git push origin feature'
     printf '#!/bin/sh\n# vault-guard-start\n' > "$real/elsewhere/pre-push"
     bash_case allow 'git push origin feature'
+    rm -rf "$real"
+    no_bad
+}
+
+@test "a commit-gated repo whose own config sets vault-guard.pushGate off pushes feature branches with push rows and no pre-push; every other push rule still binds" {
+    [ -w /var/tmp ] || skip '/var/tmp is not writable in this image'
+    local real; real="$(mktemp -d -p /var/tmp)"
+    for r in optout kept; do
+        git init -q "$real/$r" && git -C "$real/$r" -c user.email=t@e -c user.name=t commit -q --allow-empty -m init
+        checks_at "$real/$r" commit 'commit,push'
+    done
+    printf '#!/bin/sh\n# vault-guard-start\n' > "$real/optout/.git/hooks/pre-commit"
+    git -C "$real/optout" config vault-guard.pushGate off
+    git -C "$real/optout" worktree add -q "$real/optout-wt" -b wt
+    git -C "$real/kept" config vault-guard.pushGate on
+    cd "$real/optout" || return 1
+    bash_case allow 'git push origin feature'
+    bash_case allow 'git push origin HEAD:feature/x'
+    bash_case allow "git -C $real/optout push --dry-run origin HEAD:feature/x"
+    bash_case deny 'git push origin master'
+    bash_case deny 'git push origin HEAD:development'
+    bash_case deny 'git push origin HEAD:develop'
+    bash_case deny 'git push --force origin feature'
+    bash_case deny 'git push --no-verify origin feature'
+    bash_case deny 'git push -o ci.skip origin feature'
+    bash_case deny 'git push --delete origin feature'
+    bash_case deny 'git push --mirror origin'
+    bash_case deny 'git push origin HEAD:hotfix/x'
+    cd "$real/optout-wt" || return 1
+    bash_case allow 'git push origin wt'
+    bash_case deny 'git push origin master'
+    cd "$real/kept" || return 1
+    bash_case deny 'git push origin feature'
+    git config --global vault-guard.pushGate off
+    bash_case deny 'git push origin feature'
+    git config --global --unset vault-guard.pushGate
+    git config vault-guard.pushGate maybe
+    bash_case deny 'git push origin feature'
+    git config --unset vault-guard.pushGate
+    bash_case deny 'git push origin feature'
+    rm -rf "$real"
+    no_bad
+}
+
+@test "an agent cannot set vault-guard.pushGate, in any repo; reading it is allowed" {
+    [ -w /var/tmp ] || skip '/var/tmp is not writable in this image'
+    local real c; real="$(mktemp -d -p /var/tmp)"
+    git init -q "$real/plain"
+    cd "$real/plain" || return 1
+    for c in 'git config vault-guard.pushGate off' 'git config --local vault-guard.pushgate false' \
+             'git config set vault-guard.pushGate off' 'git config --global vault-guard.pushGate off' \
+             "git -C $real/plain config --unset vault-guard.pushGate" 'git config --file .git/config VAULT-GUARD.PUSHGATE off'; do
+        bash_case deny "$c"
+    done
+    bash_case allow 'git config --get vault-guard.pushGate'
+    bash_case allow 'git config get vault-guard.pushGate'
     rm -rf "$real"
     no_bad
 }

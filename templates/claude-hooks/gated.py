@@ -7,7 +7,9 @@ fails closed. is_gated reads only the filesystem; no git process starts.
 
 push_unguarded is the one rule that binds outside a gated repo: a checkout whose quality/checks.tsv at
 HEAD holds a push row but whose pre-push (the one git runs, after core.hooksPath) lacks that line pushes
-with no push gate at all. It runs git.
+with no push gate at all. It runs git. The operator turns it off for one repo with
+`git config vault-guard.pushGate off`, read from the repo's own config (--local, which every worktree of
+the repo shares); a global or system value is ignored, and a value git cannot read as a boolean keeps it on.
 
 `python3 -I gated.py <path>` exits 0 when gated and 3 when not.
 """
@@ -124,13 +126,19 @@ def has_push_row(checks):
     return False
 
 
+PUSH_GATE_KEY = 'vault-guard.pushGate'
+
+
 def push_unguarded(path):
-    """True when the repo at path has quality/checks.tsv at HEAD with a push row and git would run no
-    vault-guard pre-push."""
+    """True when the repo at path has quality/checks.tsv at HEAD with a push row, git would run no
+    vault-guard pre-push, and the repo's own config does not set vault-guard.pushGate to off."""
     import subprocess
     def git(*a):
         return subprocess.run(['git', '-C', path, *a], capture_output=True, text=True, timeout=5)
     try:
+        opt = git('config', '--local', '--type=bool', '--get', PUSH_GATE_KEY)
+        if opt.returncode == 0 and opt.stdout.strip() == 'false':
+            return False
         checks = git('show', 'HEAD:quality/checks.tsv')
         if checks.returncode != 0 or not has_push_row(checks.stdout):
             return False

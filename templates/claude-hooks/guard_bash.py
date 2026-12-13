@@ -2,7 +2,8 @@
 
 The git and HUSKY rules bind only when the command acts on a gated repo (gated.py). The qg and
 guard.sh rules bind in every repo, and so do two push rules: a push from a checkout whose
-quality/checks.tsv at HEAD holds push rows and no vault-guard pre-push, and a `gh api` write that moves a ref or merges
+quality/checks.tsv at HEAD holds push rows and no vault-guard pre-push (unless the operator set
+vault-guard.pushGate off in that repo's config, which no agent may write), and a `gh api` write that moves a ref or merges
 on GitHub. A push to a deploy branch is allowed from a project vault directly under ~/vault, where
 nothing deploys (notes_repo). Every other command runs unchecked; the repo's own pre-commit and
 pre-push hooks still judge each commit and push."""
@@ -12,7 +13,7 @@ import json, os, re, shlex, stat, subprocess, sys, time
 sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
 try:
     from shell_lexer import Lexer
-    from gated import is_gated, is_git_dir, push_unguarded, repo_root
+    from gated import PUSH_GATE_KEY, is_gated, is_git_dir, push_unguarded, repo_root
 except Exception as e:  # exit 1 would let the command run; a hook that cannot load denies
     sys.stderr.write(f'guard-bash: denied: cannot load the rules ({type(e).__name__}: {e})\n')
     sys.exit(2)
@@ -160,7 +161,8 @@ def notes_repo(repo):
 def check_push(rest, repo):
     if push_unguarded(repo):
         raise Unguarded(f'{os.path.realpath(repo)} has push rows in quality/checks.tsv at HEAD but no vault-guard pre-push hook, '
-                        'so nothing would measure this push', 'Ask the operator to run `qg hooks install` in that checkout')
+                        'so nothing would measure this push',
+                        f'qg hooks install writes no pre-push; ask the operator to run `git config {PUSH_GATE_KEY} off` in that repo to push without a push gate')
     for t in rest:
         if t in PUSH_DENIED or t.startswith(('--force', '--push-option=', '--receive-pack', '--exec')):
             raise PushDeny(f'git push {t} is refused for an agent (force, delete, mirror, push options, no-verify)',
@@ -190,10 +192,14 @@ def check_push(rest, repo):
 
 
 def check_config(rest):
+    reads = ('--get', '--get-all', '--get-regexp', '--list', '-l', 'get', 'list')
     for t in rest:
         key = t.split('=', 1)[0]
+        if key.lower() == PUSH_GATE_KEY.lower() and not any(r in reads for r in rest):
+            raise Unguarded(f'git config {key} switches the push gate; only the operator sets it',
+                            'Ask the operator to run it from a separate terminal')
         if (HOOK_KEY.match(key) or PUSH_KEY.match(key)) and not t.startswith('-'):
-            if any(r in ('--get', '--get-all', '--get-regexp', '--list', '-l', 'get', 'list') for r in rest):
+            if any(r in reads for r in rest):
                 return
             if PUSH_KEY.match(key):
                 raise PushDeny(f'git config {key} changes which remote ref a push writes', REROUTE)
