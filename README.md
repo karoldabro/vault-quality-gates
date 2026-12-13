@@ -79,10 +79,8 @@ a release date or it is not made.
   **refuse** the commit when a row whose `on` holds `commit` is worse or unmeasurable. The refusal
   prints each row's `why`, its findings, its output and how to pass. A pass writes a pass record. A
   `warn` row's findings print under `vault-guard: warnings` and never refuse the commit.
-- The `pre-push` hook refuses any pushed commit that never passed the commit gate, such as a
-  cherry-pick or a revert; `qg verify <range>` measures and records those. It then hands every pushed
-  ref to `guard.sh release`. The engine runs the rows whose `on` matches that ref, and exits 0 when
-  none does.
+- No hook runs on `git push`: a push is never measured on the client. The factory runs
+  `guard.sh release` on its own builds; `qg hooks install` deletes a `pre-push` an earlier version wrote.
 - **A baseline only gets tighter.** No `checks.tsv` row can drop this check. A `quality/baseline.tsv`
   row with a worse value, a changed reason, or a removed `kind: repo` row is refused. So is deleting
   `quality/checks.tsv` or `quality/rules.tsv`.
@@ -128,7 +126,7 @@ people bypass it. Slow rows carry `on: push:<glob>` or `on: baseline`.
 | `lib/qg-clean-env.sh`, `lib/qg-toolpath.sh` | the clean restart of every entry; the machine tool-path file and the clean `PATH` |
 | `lib/guard-parsers/*.sh` | the `shell` driver's parsers: clover, junit, infection, jscpd, insights, phpstan, phpstan-all, phpmd, cda, cloc, diffcover, exitcode |
 | `templates/init/*.tsv` | starter `checks.tsv` rows per profile: `docs`, `php`, `nuxt`, `flutter`, `hugo` |
-| `templates/git-hooks/*` | `pre-commit`, `pre-merge-commit`, `pre-applypatch`, `pre-push`, `post-rewrite` |
+| `templates/git-hooks/*` | `pre-commit`, `pre-merge-commit`, `pre-applypatch`, `post-rewrite`; `pre-push` stays for `guard.sh release` tests and is never installed |
 | `templates/claude-hooks/*` | the `PreToolUse` guards `guard-bash.sh` and `guard-edit.sh`, and `gated.py`, which decides whether a repo is gated |
 | `extend/` | the framework extension points: `init` scaffolds a repo, `dod-keys` declares its keys |
 
@@ -164,8 +162,7 @@ git hooks are copies, and `qg doctor` fails until they match the templates.
 ## Known limits
 
 - **A commit made without the commit hooks has no pass record**: `cherry-pick`, `revert`, `rebase`,
-  `am` without `pre-applypatch`, and scripted commits. `pre-push` refuses it until
-  `qg verify <range>` measures and records it. `post-rewrite` measures an amend again with
+  `am` without `pre-applypatch`, and scripted commits. `qg verify <range>` measures and records it. `post-rewrite` measures an amend again with
   `guard.sh verify`, so every amend costs a second gate run.
 - **The gate is client-side.** An agent that runs a script file which commits with hooks disabled and
   pushes without hooks passes it, including through `make`, `pnpm run` or an interpreter script.

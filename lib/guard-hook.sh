@@ -38,7 +38,7 @@ guard_commit_hook() {
     "$GUARD" commit || rc=$?
     key="$(guard_pass_key_of_index)" || { printf 'vault-guard: cannot read the index tree\n' >&2; return 1; }
     if [ "$rc" -eq 0 ]; then
-        guard_pass_write "$key" ok || printf 'vault-guard: pass record not written; pre-push will ask for guard.sh verify\n' >&2
+        guard_pass_write "$key" ok || printf 'vault-guard: pass record not written; guard.sh verify records it\n' >&2
         return 0
     fi
     if guard_override_used "${hook}: guard.sh commit exited ${rc}" commit "$(git write-tree 2>/dev/null)"; then
@@ -64,7 +64,7 @@ guard_post_rewrite() {
         printf 'vault-guard: %s is missing; the amended commit has no pass record until guard.sh verify\n' "$GUARD" >&2
         return 0
     fi
-    "$GUARD" verify "${amended[@]}" >&2 || printf 'vault-guard: the amended commit did not pass; pre-push will refuse it\n' >&2
+    "$GUARD" verify "${amended[@]}" >&2 || printf 'vault-guard: the amended commit did not pass\n' >&2
     return 0
 }
 

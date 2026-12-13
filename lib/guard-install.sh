@@ -20,7 +20,10 @@
 GUARD_MARK_START='# vault-guard-start'
 # shellcheck disable=SC2034  # the closing marker every template carries; doctor and readers match it
 GUARD_MARK_END='# vault-guard-end'
-GUARD_HOOK_NAMES='pre-commit pre-merge-commit pre-applypatch pre-push post-rewrite'
+GUARD_HOOK_NAMES='pre-commit pre-merge-commit pre-applypatch post-rewrite'
+# Hooks this plugin no longer installs: install and remove delete a copy it wrote earlier. A push is never
+# measured on the client; the factory runs the release gate itself (agent-control quality_gate.py).
+GUARD_RETIRED_HOOK_NAMES='pre-push'
 GUARD_CLAUDE_NAMES='guard-bash.sh guard-edit.sh'
 
 # shellcheck source=guard-pass.sh
@@ -60,6 +63,10 @@ guard_hooks_install() {
         sed "s|__GUARD_SH__|${plugin}/bin/guard.sh|g" "$src" > "$dst" || return 2
         chmod +x "$dst"
         printf 'installed %s\n' "$dst"
+    done
+    for name in $GUARD_RETIRED_HOOK_NAMES; do
+        dst="${dir}/${name}"
+        if guard_hooks_is_ours "$dst"; then rm -f "$dst"; printf 'removed %s\n' "$dst"; fi
     done
     guard_hooks_record_local
 
@@ -233,7 +240,7 @@ guard_hooks_status_user() {
 
 guard_hooks_remove() {
     local dir name dst; dir="$(guard_hooks_dir)"
-    for name in $GUARD_HOOK_NAMES; do
+    for name in $GUARD_HOOK_NAMES $GUARD_RETIRED_HOOK_NAMES; do
         dst="${dir}/${name}"
         if guard_hooks_is_ours "$dst"; then rm -f "$dst"; printf 'removed %s\n' "$dst"; fi
     done

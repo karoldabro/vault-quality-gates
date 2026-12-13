@@ -65,10 +65,10 @@ set_cov() { printf 'id\tvalue\tcommit\treason\ncov\t%s\tabc\t-\n' "$1" > quality
     [[ "$output" == *'pass recorded'* ]]
     run git push -q origin HEAD:refs/heads/main
     [ "$status" -eq 0 ]
-    [[ "$output" == *'not measured again'* ]]
+    [ "$(remote_main)" = "$(git rev-parse HEAD)" ]
 }
 
-@test "a hand-lowered baseline is refused at commit, and its push names qg baseline, never --push" {
+@test "a hand-lowered baseline is refused at commit, and qg run push names qg baseline, never --push" {
     set_cov 70
     git add quality/baseline.tsv
     run at_tty 'git commit -q -m hand 2>&1; echo rc=$?'
@@ -76,12 +76,11 @@ set_cov() { printf 'id\tvalue\tcommit\treason\ncov\t%s\tabc\t-\n' "$1" > quality
     [[ "$output" == *'baseline-loosened'*'qg baseline --reason'* ]]
     run at_tty 'QG_SKIP_REASON=forced git commit -q -m hand 2>&1; echo rc=$?'
     [[ "$output" == *'rc=0'* ]]
-    run git push -q origin HEAD:refs/heads/main
+    run "$QG" run push --ref refs/heads/main
     [ "$status" -ne 0 ]
     [[ "$output" == *'baseline-loosened'*'worse'* ]]
     [[ "$output" == *'qg baseline --reason'* ]]
     [[ "$output" != *'--push <sha>'* ]]
-    [ "$(remote_main)" != "$(git rev-parse HEAD)" ]
 }
 
 @test "a baseline written with no terminal is not accepted, and its commit is refused" {

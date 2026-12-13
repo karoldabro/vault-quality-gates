@@ -295,16 +295,29 @@ stage_change() { printf 'staged\n' >> file.txt; git add file.txt; }
 
 # --- lib/guard-install.sh ----------------------------------------------------
 
-@test "install writes all five hooks and status reports them" {
+@test "install writes the four commit hooks, no pre-push, and status reports them" {
     . /code/lib/guard-install.sh
     run guard_hooks_install
     [ "$status" -eq 0 ]
-    for h in pre-commit pre-merge-commit pre-applypatch pre-push post-rewrite; do
+    for h in pre-commit pre-merge-commit pre-applypatch post-rewrite; do
         [ -x ".git/hooks/$h" ]
         grep -q '/code/bin/guard.sh' ".git/hooks/$h"
     done
+    [ ! -e .git/hooks/pre-push ]
     run guard_hooks_status
-    [ "$(grep -c ' installed ' <<<"$output")" -eq 5 ]
+    [ "$(grep -c ' installed ' <<<"$output")" -eq 4 ]
+}
+
+@test "install deletes a pre-push it wrote earlier and keeps a foreign one" {
+    . /code/lib/guard-install.sh
+    mkdir -p .git/hooks
+    sed "s|__GUARD_SH__|/code/bin/guard.sh|g" /code/templates/git-hooks/pre-push > .git/hooks/pre-push
+    run guard_hooks_install
+    [ ! -e .git/hooks/pre-push ]
+    [[ "$output" == *'removed '*'pre-push'* ]]
+    printf '#!/bin/sh\necho someone elses hook\n' > .git/hooks/pre-push
+    run guard_hooks_install
+    grep -q 'someone elses hook' .git/hooks/pre-push
 }
 
 @test "install records the local commits not on any remote, and only those" {
@@ -321,10 +334,10 @@ stage_change() { printf 'staged\n' >> file.txt; git add file.txt; }
 @test "install leaves a hook it did not write alone" {
     . /code/lib/guard-install.sh
     mkdir -p .git/hooks
-    printf '#!/bin/sh\necho someone elses hook\n' > .git/hooks/pre-push
-    chmod +x .git/hooks/pre-push
+    printf '#!/bin/sh\necho someone elses hook\n' > .git/hooks/pre-commit
+    chmod +x .git/hooks/pre-commit
     run guard_hooks_install
-    grep -q 'someone elses hook' .git/hooks/pre-push
+    grep -q 'someone elses hook' .git/hooks/pre-commit
     [[ "$output" == *'was not written here'* ]]
 }
 

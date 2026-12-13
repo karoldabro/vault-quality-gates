@@ -210,10 +210,10 @@ teardown() {
 
 @test "doctor fails naming qg hooks install when a git hook copy differs from its template" {
     healthy_setup
-    printf '# a local edit\n' >> .git/hooks/pre-push
+    printf '# a local edit\n' >> .git/hooks/pre-commit
     run "$QG" doctor
     [ "$status" -eq 1 ]
-    [[ "$output" == *'fail  pre-push hook differs from the template (a human runs qg hooks install)'* ]]
+    [[ "$output" == *'fail  pre-commit hook differs from the template (a human runs qg hooks install)'* ]]
 }
 
 @test "doctor fails naming qg hooks install --claude --user when the tool-path file is absent" {

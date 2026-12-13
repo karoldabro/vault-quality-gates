@@ -247,7 +247,7 @@ foreign() {
     [ -z "$(guard_entries .claude/settings.json)" ]
     [ "$(jq -cS . .claude/settings.json)" = '{"hooks":{"PreToolUse":[{"hooks":[{"command":"/other.sh","type":"command"}],"matcher":"Read"}]},"model":"x"}' ]
     grep -q vault-guard-start .git/hooks/pre-commit
-    grep -q vault-guard-start .git/hooks/pre-push
+    grep -q vault-guard-start .git/hooks/post-rewrite
 }
 
 @test "hooks install writes the tool-path from the caller's PATH, never a forged QG_CALLER_PATH" {

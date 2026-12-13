@@ -112,7 +112,7 @@ qg_doctor() {
     [ "$fails" -eq 0 ]
 }
 
-GUARD_DOCTOR_HOOKS='pre-commit pre-merge-commit pre-applypatch pre-push post-rewrite'
+GUARD_DOCTOR_HOOKS='pre-commit pre-merge-commit pre-applypatch post-rewrite'
 
 # qg_doctor_tool_path -> a fail when the machine tool-path file is absent, and one per entry the
 # engine drops from PATH. qg_tool_path_file and qg_tool_path_bad come from lib/qg-toolpath.sh,
