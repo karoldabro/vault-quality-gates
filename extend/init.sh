@@ -108,6 +108,19 @@ this repo cost one session most of its length and was deleted whole.
 The hooks are **git hooks** in \`.git/hooks/\`, not Claude Code hooks. A refusal reaches an agent
 because it ran \`git push\` and read stderr.
 
+**Push gate switch.** \`qg hooks install\` writes no \`pre-push\`. While \`quality/checks.tsv\` at
+\`HEAD\` holds a push row, the Claude Code Bash guard refuses every agent \`git push\` from this repo.
+To let agents push feature branches with commit gates only, the operator runs once, in a terminal:
+
+\`\`\`
+git config vault-guard.pushGate off      # this repo and all its worktrees
+git config --unset vault-guard.pushGate  # back on
+\`\`\`
+
+Only this repo's own config counts; a \`--global\` value is ignored. An agent may not set it. With the
+switch off, an agent still cannot push to \`master\`, \`main\`, \`develop\` or \`development\`, force,
+delete, mirror, pass \`--no-verify\` or \`-o\`, or push \`hotfix/*\` without a \`qg grant --agent hotfix\`.
+
 ## quality/checks.tsv — nine columns, tab separated
 
 Line 1 is the literal header. A row whose field count differs is refused, not parsed.
