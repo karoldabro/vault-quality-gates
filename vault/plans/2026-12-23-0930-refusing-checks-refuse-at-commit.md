@@ -3,12 +3,12 @@ type: plan
 project: vault-quality-gates
 slug: refusing-checks-refuse-at-commit
 repos: [vault-quality-gates]
-status: approved
+status: executed
 process_record:
 arch_spec:
 human_plan:
 session_of:
-session:
+session: 2026-12-23-0911-qg-refusing-checks-refuse-at-commit
 tags: [plan, quality, gates, commit-gate, drivers]
 ---
 
