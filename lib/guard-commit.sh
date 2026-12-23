@@ -68,7 +68,13 @@ guard_gate_tree() {
     GUARD_TREE_STATE=ok
 }
 
-# guard_gate <target> <bases> -> 0 clean, 1 worse, 2 unmeasurable. Prints the refusal.
+# guard_gate <target> <bases> -> 0 no row is worse, 1 a row is worse, 2 the gate configuration
+# could not be read, so no row ran. Prints the warnings and the refusal.
+#
+# A row that could not run keeps the status `unmeasurable` in every report and never changes the
+# exit: guard_commit_unmeasured prints it as a warning. A broken check is repaired, not paid for
+# by the commit, and a push row that could not run still refuses (guard_run in bin/guard.sh).
+# Decision: vault/decisions/ADR-002-commit-rows-that-cannot-run-warn.md.
 guard_gate() {
     local target="$1" bases="$2" cfg first rc worst=0 row id kind
     first="${bases%% *}"
@@ -107,14 +113,16 @@ guard_gate() {
         guard_only "$id" || continue
         if [ "$kind" != 'absent' ] && guard_is_tree_row "$row" && [ "$GUARD_TREE_STATE" != ok ]; then
             if [ "$GUARD_TREE_STATE" = skip ]; then GUARD_RESULTS+=("${id}|-|-|skipped|${GUARD_TREE_WHY}")
-            else GUARD_RESULTS+=("${id}|-|-|unmeasurable|${GUARD_TREE_WHY}"); worst=2; fi
+            else GUARD_RESULTS+=("${id}|-|-|unmeasurable|${GUARD_TREE_WHY}"); fi
             # Replace the last run's output, so a refusal never prints a stale tail for this row.
             guard_save_last "$id" - /dev/null "$(guard_row_field "$row" driver)" - "$GUARD_TREE_WHY"
             continue
         fi
         rc=0
         guard_run_row "$row" "$cfg/baseline.tsv" "$first" "$cfg/files" || rc=$?
-        [ "$rc" -gt "$worst" ] && worst="$rc"
+        # Result 2 is a row that could not run: it is recorded, warns and never refuses. Every
+        # other nonzero result refuses, as it always did.
+        [ "$rc" -eq 2 ] || { [ "$rc" -gt "$worst" ] && worst="$rc"; }
     done
     rc=0
     guard_gate_locked "$first" "$target" "$cfg" || rc=$?
@@ -124,7 +132,8 @@ guard_gate() {
     # The warnings and the refusal read the reports inside the tree; the lock stays held until
     # they have.
     guard_commit_warnings "$worst" "$cfg"
-    [ "$worst" -eq 0 ] || guard_commit_refusal "$target" "$cfg"
+    # A refusal lists the rows that could not run itself, so it stays the last thing printed.
+    if [ "$worst" -eq 0 ]; then guard_commit_unmeasured; else guard_commit_refusal "$target" "$cfg"; fi
     exec 9>&-
     rm -rf "$cfg"
     return "$worst"
@@ -151,7 +160,8 @@ guard_gate_locked() {
     if [ -n "$changed" ]; then
         GUARD_RESULTS+=("gate-config-changed|1|0|worse|changes ${changed% }; only a human commits this, with an override"); rc=1
     fi
-    # A staged checks.tsv that does not load would make every later commit unmeasurable.
+    # A staged checks.tsv that does not load would stop every later commit: the gate exits 2
+    # before a row runs.
     if guard_show "$target" quality/checks.tsv > "$cfg/checks.new"; then
         if ! ( guard_cfg_show() { guard_show "$target" "$1"; }
                guard_load_checks "$cfg/checks.new" ) 2> "$cfg/checks.err" >/dev/null; then
@@ -194,11 +204,26 @@ guard_commit_warnings() {
     return 0
 }
 
+# guard_commit_unmeasured -> prints every row that could not run, with its reason, as a warning on
+# stderr. Called when no row is worse, so the commit goes through. Never changes the exit status.
+guard_commit_unmeasured() {
+    local line id status detail rows='' n=0 noun=rows
+    for line in "${GUARD_RESULTS[@]:-}"; do
+        IFS='|' read -r id _ _ status detail <<<"$line"
+        [ "$status" = unmeasurable ] || continue
+        rows+="$(qg_unmeasured_line "$id" "$detail")"$'\n'; n=$((n + 1))
+    done
+    [ "$n" -gt 0 ] || return 0
+    [ "$n" -ne 1 ] || noun=row
+    printf '\nvault-guard: %d %s could not run (the commit goes through)\n%s%s\n' "$n" "$noun" "$rows" "$QG_UNMEASURED_NOTE" >&2
+}
+
 guard_commit_refusal() {  # guard_commit_refusal <target> <config dir>
     local cfg="$2" line id status ids='' findings='' prc=0
     for line in "${GUARD_RESULTS[@]:-}"; do
         IFS='|' read -r id _ _ status _ <<<"$line"
-        case "$status" in worse|unmeasurable) [ -n "${QG_BUILTIN_WHY[$id]:-}" ] || ids+="$id " ;; esac
+        # A row that could not run has no findings to fetch; qg_print_refusal lists it apart.
+        [ "$status" = worse ] && [ -z "${QG_BUILTIN_WHY[$id]:-}" ] && ids+="$id "
     done
     if [ -n "${ids// /}" ]; then
         findings="$("${GUARD_BIN_DIR}/guard-report-errors.sh" --rows "${ids% }" --tree "${GUARD_TREE_DIR:--}" \

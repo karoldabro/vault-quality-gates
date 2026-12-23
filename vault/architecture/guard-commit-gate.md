@@ -37,8 +37,8 @@ or runs a driver whose `describe` says `needs_tree: true`. When one runs, the ga
 `GUARD_LOCK_WAIT` seconds (default 120), then syncs `<git-common-dir>/guard-tree` to the target tree
 with the private index `guard-tree.index` (`read-tree -u --reset`, then `clean -fdx`). A missing or
 broken private index wipes the directory and rebuilds it, so a deleted file never survives. A held
-lock or a failed sync makes every tree row unmeasurable. The lock is held until the refusal has read
-the reports inside the tree, so a second commit cannot overwrite them first. Every path resolves through the git common
+lock or a failed sync makes every tree row `unmeasurable`, which is a warning and refuses nothing
+(`vault/architecture/guard-commit-unmeasured.md`). The lock is held until the refusal has read the reports inside the tree, so a second commit cannot overwrite them first. Every path resolves through the git common
 dir, so a linked worktree measures its own index into the shared directory, one commit at a time.
 
 **Gate keys** come from `quality/config`, else from `VAULT.md`, never both
@@ -71,7 +71,7 @@ the ratchet's regex (`(?:[0-9]|1[0-1])`, `[0-9]{2}` included); any other pattern
 real score, so widening it is growth. The target baseline must have the generator's shape, checked
 line by line in `lib/guard-baseline-neon.awk` and `lib/guard-baseline-phpmd.awk`: a string entry, an
 inline map, an entry without message, count or path, another neon key, or a hand-written XML element
-makes the helper exit 2 naming the line, and the row reports unmeasurable.
+makes the helper exit 2 naming the line, and the row reports unmeasurable: a warning at commit.
 
 Paths git would C-quote (a quote, a backslash, a control character) are unquoted before matching; a
 tab or newline inside a path prints as a space.

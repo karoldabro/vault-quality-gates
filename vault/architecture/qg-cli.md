@@ -83,12 +83,12 @@ the rules; `bin/qg`, `lib/guard-override.sh` and `templates/claude-hooks/guard_b
 | `qg help [<command>]` | the overview, or one subcommand's options | 0 | yes |
 | `qg list [--on commit\|push\|baseline]` | every row: id, driver, gate, when it runs, why | 0; 2 when `HEAD` has no loadable `quality/checks.tsv`, or `--on` names another event | yes |
 | `qg list --on push --ref <ref> [--rev <rev>]` | the push rows that run when `<ref>` is pushed, selected by `qg_row_runs_on` as `guard.sh release` selects them, from `quality/checks.tsv` at `<rev>` (default `HEAD`); a v1 file resolves through `guard_release_pattern` at `<rev>`. `--ref` with another `--on` is refused. agent-control's `check-config --online` probes it | 0, also when no row runs; 2 when `<rev>` is no commit or has no loadable `quality/checks.tsv` | yes |
-| `qg run commit [--only id,id]` | the commit gate on what is staged now, without committing | 0 pass, 1 a row is worse, 2 a row could not be measured | yes |
-| `qg run push [--ref refs/heads/<b>] [--only id,id]` | the push gate on `HEAD` for that ref, without pushing; no `--ref` runs every push row; with `--ref` and no `--only`, a pass is recorded for `git push` (`vault/architecture/guard-push-pass.md`) | 0, 1, 2 as above | yes |
+| `qg run commit [--only id,id]` | the commit gate on what is staged now, without committing | 0 pass, 1 a row is worse, 2 the gate configuration could not be read; a row that could not run is a warning (`vault/architecture/guard-commit-unmeasured.md`) | yes |
+| `qg run push [--ref refs/heads/<b>] [--only id,id]` | the push gate on `HEAD` for that ref, without pushing; no `--ref` runs every push row; with `--ref` and no `--only`, a pass is recorded for `git push` (`vault/architecture/guard-push-pass.md`) | 0 pass, 1 a row is worse, 2 a row could not be measured | yes |
 | `qg explain <id>` | one row: why, when, driver, limit, last result and output, how to reproduce and pass | 0; 2 for no id or an unknown id | yes |
 | `qg last` | the last refusal, in full, from `<git-common-dir>/qg-last/REFUSAL.txt` | 0, also when none is recorded | yes |
 | `qg drivers [<name>]` | the drivers this repo can use, or one driver's `describe` and `explain` | 0; 2 for an unknown name | yes |
-| `qg doctor` | checks the setup | 0 healthy (warnings allowed), 1 something is broken | yes |
+| `qg doctor [--ci]` | checks the setup; `--ci` is the mode for a CI runner | 0 healthy (warnings allowed), 1 something is broken, 2 `--ci` with another option | yes |
 | `qg config get <key>` | a gate key as committed: `quality/config`, else `VAULT.md` | 0 and the value; 1 when unset; 2 on bad usage | yes |
 | `qg override --reason "<why>" [--push <sha>]` | lets the next commit of what is staged now, or the push of `<sha>`, through once within 10 minutes | 0 token written; 1 no terminal, nothing staged (commit token), or a bad `--push` sha; 2 no reason or an agent | with a grant naming `override`, or `push` for `--push` |
 | `qg grant --agent [<duration>] <action,action>`, `qg grant --revoke`, `qg grant --status` | issues, ends or shows the agent grant (`## The agent grant`) | 0; 2 on a bad duration or action, without a terminal, or for an agent | `--status` only |
@@ -127,6 +127,7 @@ the commit that changes the gate configuration is a human's, made after `qg over
 `verdict` follows `exit`: 0 `pass`, 1 `fail`, anything else `error`. `status` is one of `ok`,
 `worse`, `warn`, `recorded`, `unmeasurable`, `skipped` or `absent`. `value` and `reference` are `-`
 when there is none. `result` is the row's `qg.result/1` from `qg-last/<id>/result.json`, or `null`.
+A `qg run commit` whose row could not run prints `verdict: pass` and that row as `unmeasurable`.
 
 `rows` is read from `<git-common-dir>/qg-last/RESULTS.txt`, which `qg run` empties before the engine
 starts. When the engine exits before it measures, such as a `checks.tsv` that does not load or a ref
@@ -173,6 +174,11 @@ settings lack them. It also fails when the machine tool-path file is absent or h
 Both name `qg hooks install --claude --user`. It warns once per guard entry left in the repo's own
 `.claude/settings.json`. It also checks each driver's `describe`, `explain` and `requires`, and
 that each `push:<glob>` matches a branch.
+
+**`qg doctor --ci [--json]`** is for a CI runner, which runs no git hook and no agent and starts
+`qg` by path. It leaves out the git hooks, `core.hooksPath`, both Claude Code settings checks and
+`qg` on `PATH`, and runs every other check. Its last line names the mode and what it left out; the
+`--json` object keeps its shape. A workflow calls it after it writes the tool-path file.
 
 **`qg doctor --all-branches [--json]`** finds the branches that still carry an old gate config. It
 reads every `refs/heads/*` and `refs/remotes/*/*` ref except symbolic ones, through one

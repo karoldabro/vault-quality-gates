@@ -1,9 +1,13 @@
 #!/usr/bin/env bash
 # `qg doctor`: is this repo's gate set up so it actually runs? Sourced by bin/qg; defines
 # functions only. Exit 0 when nothing is broken (warnings allowed), 1 when something is.
+#
+# `qg doctor --ci` is for a CI runner. A runner runs no git hook and no agent, and its workflow
+# starts qg by path, so that mode leaves out qg_doctor_local and the PATH check. It runs every
+# other check, so a broken install still fails the job.
 
-qg_doctor() {
-    local fails=0 warns=0 out='' plugin hooks name f r driver path tmp req glob refs src
+qg_doctor() {  # qg_doctor [ci]
+    local mode="${1:-}" fails=0 warns=0 out='' plugin f r driver path tmp req glob refs src
     plugin="$(readlink -f "${GUARD_LIB_DIR}/..")"
     note() {  # note <ok|warn|fail> <text>
         case "$1" in warn) warns=$((warns + 1)) ;; fail) fails=$((fails + 1)) ;; esac
@@ -28,39 +32,7 @@ qg_doctor() {
     head -1 <(guard_config_show quality/checks.tsv 2>/dev/null) | grep -qF "$GUARD_CHECKS_HEADER" \
         && note warn 'quality/checks.tsv is v1: rows have no why (a human runs qg migrate)'
 
-    # Git hooks: installed, and identical to the templates of this plugin. An installed hook is a
-    # copy, so an outdated one keeps running the old body.
-    hooks="$(git rev-parse --git-path hooks)"
-    [ -z "$(git config core.hooksPath)" ] || note fail "core.hooksPath is set to $(git config core.hooksPath): git does not run .git/hooks"
-    for name in $GUARD_DOCTOR_HOOKS; do
-        if [ ! -x "${hooks}/${name}" ]; then note fail "${name} hook is not installed (a human runs qg hooks install)"
-        elif sed "s|__GUARD_SH__|${plugin}/bin/guard.sh|g" "${plugin}/templates/git-hooks/${name}" | cmp -s - "${hooks}/${name}"; then
-            note ok "${name} hook is current"
-        else note fail "${name} hook differs from the template (a human runs qg hooks install)"; fi
-    done
-
-    # Claude Code hooks: the agent guards live at user level, for ~/.claude and, when it exists,
-    # ~/.claude-factory. The user level needs the exact command under the main worktree:
-    # guard_claude_entry_state in lib/guard-install.sh, read through guard_hooks_status_user. A
-    # per-repo entry duplicates them; it is matched by file name, in any folder.
-    # shellcheck source=guard-install.sh
-    . "${GUARD_LIB_DIR}/guard-install.sh"
-    local state entry seen_bad='' main
-    main="$(guard_main_worktree)"
-    while read -r state entry f; do
-        if [ "$state" = installed ]; then note ok "${f} runs ${entry}"
-        elif ! jq -e 'type == "object"' "$f" >/dev/null 2>&1; then
-            [[ "$seen_bad" == *"|${f}|"* ]] || note fail "${f} is missing or not JSON: agents run without the guards (a human runs qg hooks install --claude --user)"
-            seen_bad+="|${f}|"
-        else
-            note fail "${f} does not run ${main}/templates/claude-hooks/${entry} as its PreToolUse entry (a human runs qg hooks install --claude --user)"
-        fi
-    done < <(guard_hooks_status_user)
-    if [ -r .claude/settings.json ]; then
-        while IFS= read -r f; do
-            [ -z "$f" ] || note warn "${REPO_ROOT}/.claude/settings.json lists the guard ${f}; the user-level entry covers it (a human runs qg hooks remove --claude)"
-        done < <(jq -r "${GUARD_JQ_DEFS}"' (.hooks.PreToolUse[]?, .hooks.Stop[]?) | .hooks[]? | select(ours) | .command' .claude/settings.json 2>/dev/null)
-    fi
+    [ "$mode" = ci ] || qg_doctor_local "$plugin"
 
     # The machine tool-path file: the tool folders every gate entry puts after the system folders.
     qg_doctor_tool_path
@@ -99,20 +71,65 @@ qg_doctor() {
         done
     fi
 
-    command -v qg >/dev/null 2>&1 && note ok "qg is on PATH" \
-        || note warn "qg is not on PATH; link it: ln -s ${plugin}/bin/qg ~/.local/bin/qg"
+    # The clean start's PATH never holds the folder a workflow links qg into, so a runner would
+    # always read as "not on PATH".
+    if [ "$mode" != ci ]; then
+        command -v qg >/dev/null 2>&1 && note ok "qg is on PATH" \
+            || note warn "qg is not on PATH; link it: ln -s ${plugin}/bin/qg ~/.local/bin/qg"
+    fi
 
+    local label='qg doctor' left=''
+    [ "$mode" != ci ] || { label='qg doctor --ci'; left='; git hooks, Claude Code guards and qg on PATH not checked'; }
     if [ "$JSON" = 1 ]; then
         printf '%s' "$out" | jq -R -s --argjson f "$fails" --argjson w "$warns" \
             '{fails:$f, warnings:$w, checks:[split("\n")[] | select(length > 0) | split("\t") | {level:.[0], text:.[1]}]}'
     else
         printf '%s' "$out" | awk -F'\t' '$1 != "ok" { printf "  %-5s %s\n", $1, $2 }'
-        printf 'qg doctor: %d broken, %d warnings, %d fine\n' "$fails" "$warns" "$(printf '%s' "$out" | grep -c '^ok')"
+        printf '%s: %d broken, %d warnings, %d fine%s\n' "$label" "$fails" "$warns" "$(printf '%s' "$out" | grep -c '^ok')" "$left"
     fi
     [ "$fails" -eq 0 ]
 }
 
 GUARD_DOCTOR_HOOKS='pre-commit pre-merge-commit pre-applypatch post-rewrite'
+
+# qg_doctor_local <plugin dir> -> the checks of a machine where people and agents commit: the git
+# hooks of this repo and the Claude Code guards. Calls qg_doctor's note. `qg doctor --ci` skips it.
+qg_doctor_local() {
+    local plugin="$1" hooks name f state entry seen_bad='' main
+
+    # Git hooks: installed, and identical to the templates of this plugin. An installed hook is a
+    # copy, so an outdated one keeps running the old body.
+    hooks="$(git rev-parse --git-path hooks)"
+    [ -z "$(git config core.hooksPath)" ] || note fail "core.hooksPath is set to $(git config core.hooksPath): git does not run .git/hooks"
+    for name in $GUARD_DOCTOR_HOOKS; do
+        if [ ! -x "${hooks}/${name}" ]; then note fail "${name} hook is not installed (a human runs qg hooks install)"
+        elif sed "s|__GUARD_SH__|${plugin}/bin/guard.sh|g" "${plugin}/templates/git-hooks/${name}" | cmp -s - "${hooks}/${name}"; then
+            note ok "${name} hook is current"
+        else note fail "${name} hook differs from the template (a human runs qg hooks install)"; fi
+    done
+
+    # Claude Code hooks: the agent guards live at user level, for ~/.claude and, when it exists,
+    # ~/.claude-factory. The user level needs the exact command under the main worktree:
+    # guard_claude_entry_state in lib/guard-install.sh, read through guard_hooks_status_user. A
+    # per-repo entry duplicates them; it is matched by file name, in any folder.
+    # shellcheck source=guard-install.sh
+    . "${GUARD_LIB_DIR}/guard-install.sh"
+    main="$(guard_main_worktree)"
+    while read -r state entry f; do
+        if [ "$state" = installed ]; then note ok "${f} runs ${entry}"
+        elif ! jq -e 'type == "object"' "$f" >/dev/null 2>&1; then
+            [[ "$seen_bad" == *"|${f}|"* ]] || note fail "${f} is missing or not JSON: agents run without the guards (a human runs qg hooks install --claude --user)"
+            seen_bad+="|${f}|"
+        else
+            note fail "${f} does not run ${main}/templates/claude-hooks/${entry} as its PreToolUse entry (a human runs qg hooks install --claude --user)"
+        fi
+    done < <(guard_hooks_status_user)
+    if [ -r .claude/settings.json ]; then
+        while IFS= read -r f; do
+            [ -z "$f" ] || note warn "${REPO_ROOT}/.claude/settings.json lists the guard ${f}; the user-level entry covers it (a human runs qg hooks remove --claude)"
+        done < <(jq -r "${GUARD_JQ_DEFS}"' (.hooks.PreToolUse[]?, .hooks.Stop[]?) | .hooks[]? | select(ours) | .command' .claude/settings.json 2>/dev/null)
+    fi
+}
 
 # qg_doctor_tool_path -> a fail when the machine tool-path file is absent, and one per entry the
 # engine drops from PATH. qg_tool_path_file and qg_tool_path_bad come from lib/qg-toolpath.sh,

@@ -82,8 +82,9 @@ committed in \`quality/baseline.tsv\`. Every other push is untouched.
 
 **Runner:** ${runner_state}
 
-**Exit codes, everywhere:** 0 measured and acceptable · 1 measured and worse · 2 could not measure.
-A check that could not run is never recorded as passing.
+**Exit codes:** 0 measured and acceptable · 1 measured and worse · 2 could not measure.
+A check that could not run is never recorded as passing. The push gate exits 2 for it; at commit it
+prints a warning and refuses nothing.
 
 ## Wiring this repo is data, not code
 
@@ -154,7 +155,8 @@ the ratchet travels with the branch and is visible in review.
 
 1. **Nothing whole-repo runs at push time.** A suite that takes an hour makes the gate unusable and
    it gets bypassed. Slow measurements carry \`scope: baseline\` and run out of band.
-2. **A tool that fails is not a tool that passed.** Exit 2 refuses. Never record a null as a pass.
+2. **A tool that fails is not a tool that passed.** Exit 2 refuses a push; at commit the row prints
+   a warning. Never record a null as a pass.
 
 ${MARK_END}
 EOF

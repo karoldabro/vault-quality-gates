@@ -127,8 +127,8 @@ refuses, warns or records. A driver that finds 40 errors still exits 0 and write
 
 ## What makes a row unmeasurable
 
-An unmeasurable row refuses the commit or push and is never recorded as passing. Each shape below
-makes the row unmeasurable:
+An unmeasurable row is never recorded as passing: it refuses a push and is a warning at commit
+(`vault/architecture/guard-commit-unmeasured.md`). Each shape below makes the row unmeasurable:
 
 | shape | reason the refusal prints |
 |---|---|

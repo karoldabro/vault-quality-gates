@@ -4,7 +4,7 @@ This repo is wired to **vault-quality-gates**, installed at `/home/kdabrow/works
 The commit gate refuses a commit that adds a finding on the lines it adds or changes a protected file;
 the push gate refuses any push whose measured metric is worse than `quality/baseline.tsv`.
 
-**Exit codes, everywhere:** 0 measured and acceptable · 1 measured and worse · 2 could not measure.
+**Exit codes:** 0 measured and acceptable · 1 measured and worse · 2 could not measure.
 A check that could not run is never recorded as passing.
 
 ## Before you edit quality/checks.tsv
@@ -91,7 +91,7 @@ and holds only `kind: repo` ids.
   `.nuxt` must exist here, and a push is refused while tracked files are dirty or HEAD is not the pushed commit.
 - **jscpd runs through an isolated `pnpm dlx jscpd@5.3.2`**: no user, environment or parent-folder pnpm
   config reaches it, and the first run downloads it into the gate cache.
-- **An unmeasurable row refuses.** A crashed tool, a missing report or an empty report never scores
+- **An unmeasurable row refuses a push and warns at commit.** A crashed tool, a missing report or an empty report never scores
   as clean.
 
 ## Bypass

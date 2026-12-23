@@ -271,16 +271,24 @@ line ${step}"
     [[ "$output" == *'rules.tsv is unreadable'* ]]
 }
 
-@test "a held tree lock is unmeasurable, not a pass" {
+@test "a held tree lock prints each tree row as a warning and refuses nothing" {
     gate_repo "$WORK/repo"
-    printf 'fine\n' > app/b.php
+    printf 'BAD\n' > app/b.php
     git add app/b.php
     exec 8>"$(git rev-parse --path-format=absolute --git-common-dir)/guard-tree.lock"
     flock 8
     GUARD_LOCK_WAIT=1 run bash /code/bin/guard.sh commit
     exec 8>&-
-    [ "$status" -eq 2 ]
-    [[ "$output" == *'lock still held'* ]]
+    [ "$status" -eq 0 ]
+    [[ "$output" == *'vault-guard: 1 row could not run (the commit goes through)'* ]]
+    grep -qE '^  bad-in-tree +could not run: guard-tree lock still held after [0-9]+ s$' <<<"$output"
+    [[ "$output" != *'was refused'* ]]
+    # The row is recorded as not measured, never as a pass.
+    grep -q '^bad-in-tree|-|-|unmeasurable|' "$(git rev-parse --path-format=absolute --git-common-dir)/qg-last/RESULTS.txt"
+    # With the lock free the same staged content is measured and refused.
+    run bash /code/bin/guard.sh commit
+    [ "$status" -eq 1 ]
+    [[ "$output" == *'bad-in-tree'*'worse: measured 1'* ]]
 }
 
 # --- T4: merges count only what differs from every parent ----------------------

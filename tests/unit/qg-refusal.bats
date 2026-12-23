@@ -1,13 +1,18 @@
 #!/usr/bin/env bats
 # lib/qg-refusal.sh — what a refused commit or push prints. Every failing row carries its why,
 # a reproduce command and `qg explain`; a tool's own output is printed once per distinct text;
-# when nothing was measured the first lines say so; the footer always says how to pass, and the
-# whole text stays within QG_REFUSAL_MAX characters, the rest in qg-last/REFUSAL.txt.
+# when no failing row of a push was measured the first lines say so; the footer always says how
+# to pass, and the whole text stays within QG_REFUSAL_MAX characters, the rest in
+# qg-last/REFUSAL.txt. A commit row that could not run refuses nothing:
+# guard-commit-unmeasured.bats.
 
 load guard-helpers
 
 V2_HEADER=$'id\ton\tkind\tdriver\targs\tdirection\tthreshold\tgate\twhy'
-ENV_ROW() { printf '%s\tcommit\tdiff\techo "in-tree.sh: vendor/ does not match HEAD:composer.lock" >&2; exit 2\texitcode\t-\tdown\t0\trefuse' "$1"; }
+# ENV_ROW <id> — a push row that cannot run: its command exits 2, which is no measurement.
+ENV_ROW() { printf '%s\trelease\tdiff\techo "in-tree.sh: vendor/ does not match HEAD:composer.lock" >&2; exit 2\texitcode\t-\tdown\t0\trefuse' "$1"; }
+# WORSE_ROW <id> <text> — a commit row measured worse, printing <text>.
+WORSE_ROW() { printf '%s\tcommit\tdiff\techo "%s" >&2; exit 1\texitcode\t-\tdown\t0\trefuse' "$1" "$2"; }
 
 setup() {
     export LC_ALL=C
@@ -28,14 +33,14 @@ teardown() {
 stage_change() { printf '%s\n' "$RANDOM" >> app/b.php; git add app/b.php; }
 refusal_file() { cat "$(git rev-parse --path-format=absolute --git-common-dir)/qg-last/REFUSAL.txt"; }
 
-@test "eight rows failing on one environment error: nothing-measured note, fallback why, one tail, under the cap" {
+@test "eight push rows failing on one environment error: nothing-measured note, fallback why, one tail, under the cap" {
     local rows=() i
     for i in 1 2 3 4 5 6 7 8; do rows+=("$(ENV_ROW "row-$i")"); done
     write_checks "${rows[@]}"
     commit_all init
-    stage_change
-    run bash /code/bin/guard.sh commit
+    GUARD_SHA="$(git rev-parse HEAD)" run bash /code/bin/guard.sh release
     [ "$status" -eq 2 ]
+    [[ "$output" == *'vault-guard: the push gate failed'* ]]
     [[ "$output" == *'Nothing in your code was measured'* ]]
     [ "$(grep -c 'why:       (no reason recorded; run qg migrate)' <<<"$output")" -eq 8 ]
     [ "$(grep -c '  | in-tree.sh: vendor/ does not match' <<<"$output")" -eq 1 ]
@@ -72,11 +77,12 @@ refusal_file() { cat "$(git rev-parse --path-format=absolute --git-common-dir)/q
 
 @test "a long refusal is cut in the middle at 3500 characters; the footer survives; qg last keeps all of it" {
     local rows=() i
-    for i in $(seq 1 40); do rows+=("$(printf 'long-row-%02d\tcommit\tdiff\techo %s >&2; exit 2\texitcode\t-\tdown\t0\trefuse' "$i" "unique-text-$i-$(printf 'x%.0s' $(seq 1 60))")"); done
+    for i in $(seq 1 40); do rows+=("$(WORSE_ROW "$(printf 'long-row-%02d' "$i")" "unique-text-$i-$(printf 'x%.0s' $(seq 1 60))")"); done
     write_checks "${rows[@]}"
     commit_all init
     stage_change
     run bash /code/bin/guard.sh commit
+    [ "$status" -eq 1 ]
     # The progress lines come first; the refusal, which the cap governs, is the tail.
     refusal="vault-guard:${output#*$'\n'vault-guard:}"
     [ "${#refusal}" -le 3500 ]
@@ -89,12 +95,14 @@ refusal_file() { cat "$(git rev-parse --path-format=absolute --git-common-dir)/q
 }
 
 @test "a short refusal is not cut, and printing the same results twice gives the same text" {
-    write_checks "$(ENV_ROW only)"
+    write_checks "$(WORSE_ROW only 'in-tree.sh: one bad line')"
     commit_all init
     stage_change
     run bash /code/bin/guard.sh commit
+    [ "$status" -eq 1 ]
     [[ "$output" != *'cut here'* ]]
     first="$(refusal_file)"
+    [[ "$first" == *'the staged commit was refused'*'  | in-tree.sh: one bad line'* ]]
     run bash /code/bin/guard.sh commit
     [ "$(refusal_file)" = "$first" ]
 }
