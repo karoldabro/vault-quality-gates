@@ -3,12 +3,12 @@ type: plan
 project: vault-quality-gates
 slug: commit-unmeasured-doctor-ci
 repos: [vault-quality-gates]
-status: approved
+status: executed
 process_record:
 arch_spec:
 human_plan:
 session_of:
-session:
+session: 2026-12-23-0124-qg-commit-unmeasured-doctor-ci
 tags: [plan, quality, gates, commit-gate, doctor]
 ---
 
@@ -173,19 +173,21 @@ Not covered:
 | W-23 | `migrations/app.givore.com/README.md` | the same sentence | Edit | | SC-1 | `bin/doc-lint.sh` | DONE |
 | W-24 | `migrations/dashboard.givore.com/README.md` | the same sentence, and the exit-code line | Edit | | SC-1 | `bin/doc-lint.sh` | DONE |
 | W-25 | `lib/qg-migrate.sh` | the `qg init` message for a missing Flutter SDK says no Dart row can run | Edit | the text only | SC-1 | `./tests/run.sh tests/unit/qg-migrate.bats` | DONE |
-| W-19 | `/home/kdabrow/vault/agent-control/plans/factory-r0-fixes/plan.md` | rows C-6 and O-3a read `done`; add row O-3b | Edit | after the merge | - | `bin/doc-lint.sh` on that plan | TODO |
+| W-19 | `/home/kdabrow/vault/agent-control/plans/factory-r0-fixes/plan.md` | rows C-6 and O-3a read `done`; add row O-3b | Edit | after the merge | - | `bin/doc-lint.sh` on that plan | DONE |
 
 ## Sequencing & dependencies
 
-1. The pull request merges into `main` on GitHub.
-2. W-19 names the merged commit.
-3. The operator decides the first item of Open & deferred.
-4. The operator updates the main checkout: the `needs the operator` item of Open & deferred that
+Pull request 8 merged into `main` on GitHub as `ccab82b`. What remains, in order:
+
+1. The operator decides the first item of Open & deferred.
+2. The operator updates the main checkout: the `needs the operator` item of Open & deferred that
    holds the commands.
+3. A factory session builds row O-3b of
+   `/home/kdabrow/vault/agent-control/plans/factory-r0-fixes/plan.md`.
 
 ## Rollback
 
-Revert the merge commit of the pull request through a new pull request. When the main checkout
+Revert the merge commit `ccab82b` through a new pull request. When the main checkout
 already took the change, run `git pull --no-rebase origin main` there after the revert merges. No
 data changes.
 
