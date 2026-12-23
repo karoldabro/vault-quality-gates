@@ -27,7 +27,7 @@ qg_gate_words() {
 }
 
 qg_explain() {
-    local id="$1" r row='' on event driver path tmp last results res line
+    local id="$1" r row='' on event driver path tmp last results res line refused=''
     [ -n "$id" ] || qg_die 'usage: qg explain <id>   (qg list shows the ids)'
     qg_load_head
     for r in "${GUARD_ROWS[@]:-}"; do [ "$(guard_row_field "$r" id)" = "$id" ] && row="$r"; done
@@ -79,7 +79,10 @@ qg_explain() {
 
     if [ -n "$results" ]; then
         IFS='|' read -r _ value ref status detail <<<"$results"
-        printf 'Last run here: %s, measured %s (%s)\n' "$status" "$value" "$detail"
+        # A worse row with no value: the check refused the change instead of measuring it.
+        [ "${status}:${value}" != worse:- ] || refused=1
+        if [ -n "$refused" ]; then printf 'Last run here: refused by the check itself (%s)\n' "$detail"
+        else printf 'Last run here: %s, measured %s (%s)\n' "$status" "$value" "$detail"; fi
     else
         printf 'Last run here: not run in this repo yet.\n'
     fi
@@ -100,13 +103,19 @@ qg_explain() {
         printf '  The last run could not run this row. Repair the check: the tool, its configuration or the\n'
         printf '  environment named above. Until then a commit prints a warning and a push is refused.\n'
     fi
-    printf '  1. Fix the findings in the code, git add, and %s again. qg run %s --only %s checks without committing.\n' \
-        "$event" "$event" "$id"
+    if [ -n "$refused" ]; then
+        printf '  The check refused instead of measuring: what it names above would switch it off. It refuses\n'
+        printf '  whatever the gate above says, and no baseline value can accept it.\n'
+        printf '  1. Undo what it names, and %s again. qg run %s --only %s checks without committing.\n' "$event" "$event" "$id"
+    else
+        printf '  1. Fix the findings in the code, git add, and %s again. qg run %s --only %s checks without committing.\n' \
+            "$event" "$event" "$id"
+    fi
     if qg_agent; then
         printf '  2. Agents may not override, accept or edit a gate. If the gate is wrong, stop and tell the operator.\n'
     else
         printf '  2. Human only, when the gate itself is wrong: qg override --reason "<why>", then commit again.\n'
-        [ "$(guard_row_field "$row" kind)" = repo ] \
+        [ -z "$refused" ] && [ "$(guard_row_field "$row" kind)" = repo ] \
             && printf '  3. Human only, to accept a worse number for now: qg accept %s --reason "<why>" (limit: guard_accept_limit).\n' "$id"
     fi
     printf '  Never edit quality/checks.tsv, baseline.tsv, config or drivers to pass: the gate refuses it.\n'

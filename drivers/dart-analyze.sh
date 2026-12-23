@@ -10,8 +10,9 @@
 #                  warnings and errors, error counts errors
 #   options-allow  nested analysis_options.yaml files allowed below the repo root
 #
-# metric = diagnostics kept. A nested analysis_options.yaml not in options-allow= is an error: it
-# would apply its own, looser rules to its folder.
+# metric = diagnostics kept. A nested analysis_options.yaml not in options-allow=, a link included, is
+# refused: it would apply its own, looser rules to its folder. Under files=changed a commit that adds
+# one is refused even when it changes no .dart file.
 set -uo pipefail
 export LC_ALL=C
 # shellcheck source=../lib/qg-driver-kit.sh
@@ -40,8 +41,9 @@ case "${1:-}" in
         esac
         if [ "$(qg_kv files)" = changed ]; then
             qg_files '\.dart$'
-            if [ "${#QG_FILE_LIST[@]}" -eq 0 ]; then qg_result dart-analyze measured 0 findings - -; exit 0; fi
             targets=("${QG_FILE_LIST[@]}")
+            qg_files '\.dart$|(^|/)analysis_options\.yaml$'
+            if [ "${#QG_FILE_LIST[@]}" -eq 0 ]; then qg_result dart-analyze measured 0 findings - -; exit 0; fi
         else
             qg_paths .
             targets=()
@@ -49,9 +51,10 @@ case "${1:-}" in
         fi
         allow=",$(qg_kv options-allow || true),"
         nested="$(cd "$QG_TREE" && find . \( -name .dart_tool -o -name build -o -name .git \) -prune -o \
-            -name analysis_options.yaml -type f -print | sed 's#^\./##' | grep -vx 'analysis_options.yaml' \
+            -name analysis_options.yaml \( -type f -o -type l \) -print | sed 's#^\./##' | grep -vx 'analysis_options.yaml' \
             | while IFS= read -r f; do [[ "$allow" == *",${f},"* ]] || printf '%s ' "$f"; done)"
-        [ -z "$nested" ] || { qg_fail dart-analyze findings "nested analysis options not in options-allow=: ${nested% }"; exit 0; }
+        [ -z "$nested" ] || { qg_refuse dart-analyze findings "nested analysis options not in options-allow=: ${nested% }"; exit 0; }
+        if [ "${#targets[@]}" -eq 0 ]; then qg_result dart-analyze measured 0 findings - -; exit 0; fi
         qg_dart_prepare dart-analyze findings || exit 0
         # dart analyze exits 1, 2 or 3 for the worst level it found; the machine lines decide the value.
         qg_tool - '0 1 2 3' "$QG_DART" analyze --format=machine -- "${targets[@]}" \

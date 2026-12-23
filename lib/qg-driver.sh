@@ -98,9 +98,10 @@ guard_driver_needs_tree() {
     [ "${GUARD_NEEDS_TREE[$1]}" = yes ]
 }
 
-# guard_run_driver <row> <base> <files> <tmp> -> value on stdout, or exit 2 with the reason on
-# stderr. Runs `<driver> run` with the environment of vault/architecture/qg-driver-contract.md
-# and reads <tmp>/out/result.json. The engine alone decides pass or fail, from `metric`.
+# guard_run_driver <row> <base> <files> <tmp> -> value on stdout; or, with the reason on stderr,
+# exit 2 when the row could not run and exit 3 when the driver wrote `status: refused`. Runs
+# `<driver> run` with the environment of vault/architecture/qg-driver-contract.md and reads
+# <tmp>/out/result.json. For a measured row the engine alone decides pass or fail, from `metric`.
 # A built-in driver gets QG_SANDBOX and QG_SANDBOX_WRITES from its describe: only `"sandbox": false`
 # opts out, and a describe that cannot be read means sandboxed. A repo driver's whole run goes
 # through qg_sandbox_run with QG_OUT writable, whatever its describe says.
@@ -137,6 +138,12 @@ guard_run_driver() {
     [ "$status" -eq 0 ] || { guard_err "driver ${driver} exited ${status}"; return 2; }
     [ -s "$r" ] || { guard_err "driver ${driver} wrote no result.json"; return 2; }
     jq -e 'type == "object"' "$r" >/dev/null 2>&1 || { guard_err "driver ${driver} wrote a result.json that is not a JSON object"; return 2; }
+    # Read before .error: a refusal carries its reason there, and is not a fault of the tool.
+    if [ "$(jq -r '.status | tostring' "$r")" = refused ]; then
+        guard_err "$(jq -r --arg d "$driver" '(.error // "" | tostring)
+            | if test("\\S") then . else "driver \($d) refused and gave no reason" end' "$r")"
+        return 3
+    fi
     if [ "$(jq -r '.error // empty | tostring' "$r")" != '' ]; then
         guard_err "$(jq -r '.error | tostring' "$r")"; return 2
     fi

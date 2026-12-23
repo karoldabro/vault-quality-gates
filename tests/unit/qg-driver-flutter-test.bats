@@ -320,6 +320,24 @@ lcov_block() {  # lcov_block <SF path> <LH> <LF>
     [ -z "$state" ] || [ "$state" = Z ] || { echo "sleep $pid still running, state $state"; kill "$pid"; return 1; }
 }
 
+@test "a planted flutter is refused, and no test runs" {
+    mkdir -p "$WORK/planted" "$WORK/run"
+    printf '#!/bin/sh\ntouch %q\n' "$WORK/planted-ran" > "$WORK/planted/flutter"
+    chmod +x "$WORK/planted/flutter"
+    # Both rows of a run, through the shared report.
+    local m
+    for m in failed coverage; do
+        QG_RUN_DIR="$WORK/run" PATH="$WORK/planted:$PATH" measure "metric=$m"
+        [ "$(result .status)" = refused ]
+        [ "$(result .metric)" = null ]
+        [[ "$(result .error)" == *"flutter on PATH is $WORK/planted/flutter"* ]]
+    done
+    [ "$(calls)" = 0 ]
+    [ ! -e "$WORK/planted-ran" ]
+    QG_RUN_DIR="$WORK/run" measure metric=failed
+    [ "$(result .status)" = measured ]
+}
+
 @test "a failing offline pub get is status error and flutter is never called" {
     printf '1\n' > "$WORK/dart.rc"
     measure metric=failed

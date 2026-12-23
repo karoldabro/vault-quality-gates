@@ -29,8 +29,7 @@ Decision: `vault/decisions/ADR-001-driver-contract.md`. Row format: `vault/archi
 judges the run (`lib/qg-config.sh`). The engine copies the committed driver into a temporary file
 and makes it executable. An uncommitted or staged driver is never run.
 
-**Constraint: a repo driver runs whole inside the sandbox,** writing only `QG_OUT` and `QG_PRIVATE`,
-whatever its `describe` says.
+**Constraint: a repo driver always runs inside the sandbox,** writing only `QG_OUT` and `QG_PRIVATE`.
 
 **Constraint: only a human changes a repo driver.** A commit that changes a path under
 `quality/drivers` fails the built-in check `gate-config-changed`. Only a human override passes it
@@ -52,8 +51,7 @@ that is missing. `needs_tree: true` makes the commit gate measure a copy of the 
 tools unconfined; `writes` lists the `QG_TREE` folders its sandboxed tools may write
 (`vault/architecture/qg-sandbox.md`).
 
-`qg doctor` fails a driver whose `describe` is not JSON with a `name`, or whose `explain` prints
-nothing.
+`qg doctor` fails a driver whose `describe` is not JSON with a `name`, or whose `explain` is empty.
 
 ## Environment the engine sets for `run`
 
@@ -107,11 +105,11 @@ after the runner returns. A report path under `QG_OUT` does not exist inside a c
 |---|---|---|
 | `schema` | string | `qg.result/1` |
 | `driver` | string | the driver name |
-| `status` | string | `measured`, or `error` when the tool could not produce a number |
-| `metric` | number or null | the one number the engine compares; `null` when `status` is `error` |
+| `status` | string | `measured`; `error` when the tool could not produce a number; `refused` when the check stops on purpose |
+| `metric` | number or null | the one number the engine compares; `null` unless `status` is `measured` |
 | `unit` | string | what `metric` counts, such as `findings`, `lines` or `count` |
 | `findings` | array | each `{ruleId, file, line, level, message, doc}`; `file`, `line` and `doc` may be null |
-| `error` | string or null | the reason the tool could not measure; `null` when `status` is `measured` |
+| `error` | string or null | why the tool could not measure, or what the check refused; `null` when `status` is `measured` |
 | `reproduce` | string or null | a command that reruns this measurement, such as `qg run commit --only <id>` |
 
 `bin/guard-report-errors.sh` prints each finding as `<id> <file>:<line> <ruleId> <message>`, at most
@@ -120,10 +118,15 @@ after the runner returns. A report path under `QG_OUT` does not exist inside a c
 
 ## Who decides pass or fail
 
-**The engine decides; the driver never does.** The engine reads `metric` and compares it in
-`guard_compare`. A `kind: diff` row compares it with `threshold`. A `kind: repo` row compares it
-with the `quality/baseline.tsv` value plus `threshold` of tolerance. The row's `gate` cell then
-refuses, warns or records. A driver that finds 40 errors still exits 0 and writes `metric: 40`.
+**The engine decides from `metric`.** A driver that finds 40 errors exits 0 and writes `metric: 40`.
+`guard_compare` compares it with `threshold` for a `kind: diff` row, and with the baseline value plus
+`threshold` of tolerance for a `kind: repo` row; with no baseline row it is recorded, not judged. The
+row's `gate` cell then refuses, warns or records.
+
+**`status: refused` is the one exception.** Write it, with the reason in `error`, when the commit or a
+planted tool would switch the check off; a broken tool is `error`. The engine records the row `worse`
+and refuses commit, verify and push, whatever `gate`, `kind` and `direction` say. A built-in driver
+calls `qg_refuse <driver> <unit> <reason>` from `lib/qg-driver-kit.sh`.
 
 ## What makes a row unmeasurable
 
@@ -135,8 +138,8 @@ An unmeasurable row is never recorded as passing: it refuses a push and is a war
 | `run` exits non-zero | `driver <name> exited <n>` |
 | no `result.json`, or an empty one | `driver <name> wrote no result.json` |
 | `result.json` is not a JSON object | `... is not a JSON object` |
-| `error` is set to anything but null or an empty string | the `error` text itself |
-| `status` is anything but `measured` | `driver <name> reports status <status>` |
+| `error` is set to anything but null or an empty string, and `status` is not `refused` | the `error` text itself |
+| `status` is anything but `measured` or `refused` | `driver <name> reports status <status>` |
 | `metric` is not a JSON number (`null`, `"3"`) | `driver <name> reports metric <value>, which is not a number` |
 | `runner=` names a file not committed at the config revision | `runner <path> is not committed at the config revision` |
 | the driver cannot be read at the config revision | `quality/drivers/<name>.sh could not be read at the config revision` |
@@ -145,16 +148,13 @@ An unmeasurable row is never recorded as passing: it refuses a push and is a war
 **Load-time failure:** a row that names a driver that is neither built in nor committed stops
 `quality/checks.tsv` from loading. Every row is then unmeasurable.
 
-A measured `kind: repo` row with no baseline row is recorded and not judged.
-
 ## Output the engine keeps
 
 The engine captures `run`'s stdout and stderr in one file. It keeps the last 20 lines in
 `<git-common-dir>/qg-last/<id>/output.txt` and copies `result.json` to
 `<git-common-dir>/qg-last/<id>/result.json`. The refusal and `qg explain` print that tail.
 
-**Constraint: print what a person needs to fix a failure.** Print the tool's own error lines on a
-failure. Never print the JSON report on stdout: it fills the 20 kept lines.
+**Constraint: on a failure print the tool's own error lines, never the JSON report:** it fills the tail.
 
 ## A minimal complete driver
 

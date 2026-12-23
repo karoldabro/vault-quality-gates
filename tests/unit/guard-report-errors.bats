@@ -157,7 +157,7 @@ XML
     printf 'parameters:\n\tignoreErrors:\n\t\t-\n\t\t\tmessage: y\n\t\t\tcount: 2\n\t\t\tpath: app/S.php\n' > phpstan-baseline.neon
     git add phpstan-baseline.neon
     run report --rows baseline-growth
-    [ "$output" = 'baseline-growth app/S.php - y (phpstan-baseline.neon) → fix the code, do not regenerate the baseline to hide it' ]
+    [ "$output" = 'baseline-growth app/S.php - y (phpstan-baseline.neon) → fix the code; never regenerate or hand-edit the baseline to hide it' ]
 }
 
 @test "a malformed map exits 2; a row with no readable artifact prints nothing" {

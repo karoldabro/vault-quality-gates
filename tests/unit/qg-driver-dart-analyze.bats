@@ -128,16 +128,44 @@ machine() {  # machine <line>... -> the fake prints these machine lines instead 
     [ "$(result '.findings[0].level')" = note ]
 }
 
-@test "a nested analysis_options.yaml outside options-allow= is status error naming it, and nothing runs" {
+@test "nested analysis options not in options-allow= are refused" {
     mkdir -p "$TREE/tool/givore_lints" "$TREE/packages/x"
     : > "$TREE/analysis_options.yaml"
     : > "$TREE/tool/givore_lints/analysis_options.yaml"
     : > "$TREE/packages/x/analysis_options.yaml"
     measure options-allow=tool/givore_lints/analysis_options.yaml
-    [ "$(result .status)" = error ]
+    [ "$(result .status)" = refused ]
     [ "$(result .metric)" = null ]
     [[ "$(result .error)" == *'packages/x/analysis_options.yaml'* ]]
     [[ "$(result .error)" != *'tool/givore_lints'* ]]
+    [ "$(calls_of .)" = 0 ]
+}
+
+@test "a nested analysis_options.yaml that is a link is refused" {
+    mkdir -p "$TREE/other" "$TREE/lib/x"
+    printf 'linter: {rules: []}\n' > "$TREE/other/loose.yaml"
+    ln -s ../../other/loose.yaml "$TREE/lib/x/analysis_options.yaml"
+    measure
+    [ "$(result .status)" = refused ]
+    [[ "$(result .error)" == *'lib/x/analysis_options.yaml'* ]]
+    [ "$(calls_of .)" = 0 ]
+}
+
+@test "files=changed refuses a commit that adds only a nested analysis_options.yaml, and no other commit without Dart" {
+    mkdir -p "$TREE/lib/x"
+    : > "$TREE/README.md"; : > "$TREE/analysis_options.yaml"; : > "$TREE/lib/x/analysis_options.yaml"
+    files_list lib/x/analysis_options.yaml
+    measure files=changed
+    [ "$(result .status)" = refused ]
+    files_list README.md
+    measure files=changed
+    [ "$(result .status)" = measured ]
+    [ "$(result .metric)" = 0 ]
+    # Allowed, or the root file alone, there is nothing to analyze.
+    files_list analysis_options.yaml lib/x/analysis_options.yaml
+    measure 'files=changed options-allow=lib/x/analysis_options.yaml'
+    [ "$(result .status)" = measured ]
+    [ "$(result .metric)" = 0 ]
     [ "$(calls_of .)" = 0 ]
 }
 

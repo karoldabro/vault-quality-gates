@@ -220,6 +220,18 @@ report_fn() {
     [ "$(result '.findings | length')" = 200 ]
 }
 
+@test "a planted flutter is refused, and the linter never runs" {
+    mkdir -p "$WORK/planted" "$WORK/run"
+    printf '#!/bin/sh\ntouch %q\n' "$WORK/planted-ran" > "$WORK/planted/flutter"
+    chmod +x "$WORK/planted/flutter"
+    QG_RUN_DIR="$WORK/run" PATH="$WORK/planted:$PATH" measure 'metric=cyclomatic-complexity>20'
+    [ "$(result .status)" = refused ]
+    [ "$(result .metric)" = null ]
+    [[ "$(result .error)" == *"flutter on PATH is $WORK/planted/flutter"* ]]
+    [ "$(dcl_calls)" = 0 ]
+    [ ! -e "$WORK/planted-ran" ]
+}
+
 @test "a failed offline pub get is status error and the linter never runs" {
     export FAKE_PUB_RC=1 FAKE_PUB_OUT='dart_code_linter 1.1.6 is not in the cache'
     measure 'metric=cyclomatic-complexity>20'

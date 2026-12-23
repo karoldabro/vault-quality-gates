@@ -75,7 +75,9 @@ qg_print_refusal() {
         IFS='|' read -r id value base status detail <<<"$line"
         case "${event}:${status}" in
             *:worse)             ids+=("$id"); measured=1
-                                 out+="$(printf '  %-24s worse: measured %s (%s)' "$id" "$value" "$detail")"$'\n' ;;
+                                 # No value: the driver refused the change instead of measuring it.
+                                 if [ "$value" = - ]; then out+="$(printf '  %-24s worse: refused by the check itself (%s)' "$id" "$detail")"$'\n'
+                                 else out+="$(printf '  %-24s worse: measured %s (%s)' "$id" "$value" "$detail")"$'\n'; fi ;;
             # Listed apart and kept out of ids: no why, no reproduce command, no output tail.
             commit:unmeasurable) unrun+="$(qg_unmeasured_line "$id" "$detail")"$'\n' ;;
             *:unmeasurable)      ids+=("$id")

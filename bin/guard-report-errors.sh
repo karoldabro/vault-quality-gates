@@ -156,7 +156,7 @@ for id in $rows; do
         *guard-added-lines.sh*--grep*)
             print_listed "$id" "$cmd" 'remove the suppression and fix the code'; continue ;;
         *guard-baseline-growth.sh*)
-            print_listed "$id" "$cmd" 'fix the code, do not regenerate the baseline to hide it'; continue ;;
+            print_listed "$id" "$cmd" 'fix the code; never regenerate or hand-edit the baseline to hide it'; continue ;;
         *guard-protected-paths.sh*)
             print_listed "$id" "$cmd" 'stop: a human commits this with QG_SKIP_REASON'; continue ;;
     esac

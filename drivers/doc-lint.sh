@@ -37,6 +37,14 @@ declare -a DL_DOCS=() DL_SKIPS=() DL_BASES=() DL_CFG=()
 declare -A DL_PARENT=() DL_DOCSET=() DL_RETYPED=()
 
 dl_fail() { qg_fail doc-lint findings "$1"; exit 0; }
+# The commit itself keeps the linter from judging it: the row refuses the commit, not just warns.
+dl_refuse() { qg_refuse doc-lint findings "$1"; exit 0; }
+
+# dl_check_name <path> -> refuses a path the linter's report cannot carry: findings are read back as
+# tab-separated lines, so a newline or tab in a name would hide them.
+dl_check_name() {
+    case "$1" in *$'\n'*|*$'\t'*) dl_refuse "a changed path holds a newline or tab, which doc-lint cannot report: $(printf '%q' "$1")" ;; esac
+}
 
 # dl_check_tree -> DL_TREE, the measured tree. The driver rewrites the skip files in it, so it must
 # be the gate's own copy under <git-common-dir>/guard-tree, never a working tree.
@@ -58,17 +66,17 @@ dl_is_skip() {
 # symlink turned into a file, linted as wholly new) and DL_SKIPS (every added, changed, retyped or
 # deleted path under a .doc-lint or VAULT.md name). It reads its own diff against the first parent:
 # QG_FILES leaves out type changes and deletions. A VAULT.md is never linted: the rewrite replaces it.
-# A path holding a newline or tab cannot be matched to the linter's report, so it refuses the row.
+# Only a path the driver reads has its name checked (dl_check_name): any other file may hold a tab.
 dl_scan() {
     local status f
     while IFS= read -r -d '' status; do
         IFS= read -r -d '' f || break
         case "$status" in R*|C*) IFS= read -r -d '' f || break ;; esac
-        case "$f" in *$'\n'*|*$'\t'*) dl_fail "a changed path holds a newline or tab, which doc-lint cannot report: $(printf '%q' "$f")" ;; esac
-        if dl_is_skip "$f"; then DL_SKIPS+=("$f"); continue; fi
+        if dl_is_skip "$f"; then dl_check_name "$f"; DL_SKIPS+=("$f"); continue; fi
         case "$status" in D) continue ;; esac
         case "$f" in
             *.md) [ -f "${QG_TREE}/${f}" ] || continue
+                  dl_check_name "$f"
                   DL_DOCS+=("$f"); DL_DOCSET["$f"]=1
                   [ "$status" != T ] || DL_RETYPED["$f"]=1 ;;
         esac
@@ -116,18 +124,33 @@ dl_parent() {
     return 0
 }
 
+# dl_folder_taken <dir> <path> -> 0 when a file or a broken link in <dir> stands where a folder of
+# <path> belongs, so the folder cannot be made there.
+dl_folder_taken() {
+    local at="$1" part
+    local -a parts
+    IFS=/ read -r -a parts <<<"$(dirname "$2")"
+    for part in "${parts[@]}"; do
+        at+="/${part}"
+        [ -d "$at" ] && continue
+        [ -e "$at" ] || [ -L "$at" ]; return
+    done
+    return 1
+}
+
 # dl_place_config <dir> -> <dir> holds exactly the config revision's .doc-lint and VAULT.md files,
 # with empty root ones when that revision has none, so the linter's upward walk stops inside <dir>.
-# A path whose folder resolves outside <dir> (a symlinked folder) refuses the row: writing there
-# would change a file outside the measured tree.
+# A path whose folder the commit turned into a file, or into a link that leaves <dir>, refuses the
+# row: the copy has no place, or would change a file outside the measured tree.
 dl_place_config() {
     local dir="$1" p parent
     # Files, links and folders alike: a folder or a link at either name also changes what is read.
     find "$dir" \( -name .doc-lint -o -name VAULT.md \) -prune -exec rm -rf {} +
     for p in "${DL_CFG[@]}" .doc-lint VAULT.md; do
+        ! dl_folder_taken "$dir" "$p" || dl_refuse "the folder of ${p} is a file or a broken link in the measured tree; doc-lint cannot read its settings there"
         mkdir -p "$(dirname "${dir}/${p}")" 2>/dev/null || dl_fail "cannot create the folder of ${p} in the measured tree"
         parent="$(cd "$(dirname "${dir}/${p}")" && pwd -P)"
-        case "${parent}/" in "${dir}/"*) ;; *) dl_fail "${p} lies under a symlinked folder that leaves the measured tree" ;; esac
+        case "${parent}/" in "${dir}/"*) ;; *) dl_refuse "${p} lies under a symlinked folder that leaves the measured tree" ;; esac
         rm -rf "${dir:?}/${p}"
         if [ "$p" = .doc-lint ] || [ "$p" = VAULT.md ]; then
             git -C "$QG_REPO" show "${QG_CONFIG_REV:-HEAD}:${p}" > "${dir}/${p}" 2>/dev/null || : > "${dir}/${p}"

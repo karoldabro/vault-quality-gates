@@ -125,9 +125,8 @@ install_hooks() { ( export GUARD_LIB_DIR=/code/lib; . /code/lib/guard-metrics.sh
     [ -z "$(pass_record_of HEAD)" ]
 }
 
-# bin/guard-baseline-growth.sh exits 2 on purpose for a baseline line outside the generator's
-# shape. At commit that row warns like any other row that could not run (ADR-002, consequences).
-@test "a baseline line outside the generator's shape warns at commit and refuses nothing" {
+# A hand-written baseline line can silence every error, so the helper counts it instead of failing.
+@test "a baseline line outside the generator's shape refuses the commit as growth" {
     printf 'parameters:\n\tignoreErrors: []\n' > phpstan-baseline.neon
     gated $'baseline-growth\tcommit\tdiff\tshell\t-- "{{guard}}/guard-baseline-growth.sh" --phpstan phpstan-baseline.neon --bases "{{bases}}" --target "{{target}}"\tdown\t0\trefuse\tthe baseline takes no new entry'
     stage fine
@@ -137,10 +136,10 @@ install_hooks() { ( export GUARD_LIB_DIR=/code/lib; . /code/lib/guard-metrics.sh
     printf 'parameters:\n\tignoreErrors:\n\t\t- %s\n' "'#.*#'" > phpstan-baseline.neon
     git add phpstan-baseline.neon
     run bash /code/bin/guard.sh commit
-    [ "$status" -eq 0 ]
-    [[ "$output" == *"vault-guard: 1 row ${WARNING}"* ]]
-    grep -qE '^  baseline-growth +could not run: ' <<<"$output"
-    grep -q "only the generator's shape is measurable" "$(common)/qg-last/baseline-growth/output.txt"
+    [ "$status" -eq 1 ]
+    grep -qE '^  baseline-growth +worse: measured 1 ' <<<"$output"
+    grep -qE "^baseline-growth phpstan-baseline.neon:3 a line .*'#\.\*#' → fix the code; never regenerate or hand-edit" <<<"$output"
+    grep -q 'phpstan-baseline.neon line 3: .*only the generator writes this file' "$(common)/qg-last/baseline-growth/output.txt"
 }
 
 @test "a non-numeric baseline value is still refused, by baseline-loosened" {

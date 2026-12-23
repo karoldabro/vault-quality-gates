@@ -10,9 +10,11 @@
 # message loses only its score from the key, so a lowered score is the same entry. A path
 # renamed between base and target is the same entry. A base without the baseline file adds
 # nothing: introducing a baseline is a config change, which the protected-path row judges.
-# A target baseline with any line outside the generator's shape (a string entry, an inline
-# map, another neon key, a hand-written XML element) exits 2 naming the line: unmeasurable.
-# GUARD_LIST=1 prints the grown entries instead of the count.
+# A target baseline with a line outside the generator's shape (a string entry, an inline map,
+# another neon key, a hand-written XML element) can hide any error, so the file counts as one grown
+# entry and stderr names the line; a file some base holds unchanged did not grow and counts 0.
+# GUARD_LIST=1 prints the grown entries instead of the count. Exit 2 on bad usage, or when a reader
+# fails: no number then.
 set -uo pipefail
 export LC_ALL=C
 LIB="$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/../lib" && pwd)"
@@ -34,6 +36,16 @@ if [ -z "$phpstan$phpmd" ]; then phpstan='phpstan-baseline.neon'; phpmd='quality
 
 show() {  # show <rev|:index> <path>
     if [ "$1" = ':index' ]; then git show ":$2" 2>/dev/null; else git show "$1:$2" 2>/dev/null; fi
+}
+
+# unchanged <path> -> 0 when some base holds the target's very file.
+unchanged() {
+    local now b
+    now="$(git rev-parse -q --verify "${target#:index}:$1" 2>/dev/null)" || return 1
+    for b in $bases; do
+        [ "$(git rev-parse -q --verify "${b}:$1" 2>/dev/null)" != "$now" ] || return 0
+    done
+    return 1
 }
 
 # entries <tool> [strict] -> "key<TAB>count<TAB>score" per entry; the formats and the strict
@@ -68,11 +80,14 @@ for pair in "phpstan:$phpstan" "phpmd:$phpmd"; do
     tool="${pair%%:*}" path="${pair#*:}"
     [ -n "$path" ] || continue
     if ! shape="$(entries "$tool" strict < <(show "$target" "$path"))"; then
-        why="${shape%%$'\n'*}"
-        msg="guard-baseline-growth: ${path} line ${why%% *}: ${why#* }; only the generator's shape is measurable"
-        printf '%s\n' "$msg" >&2
-        [ -z "${GUARD_LIST:-}" ] || printf '%s:%s %s\n' "$path" "${why%% *}" "${why#* }"
-        exit 2
+        # The reader names the line as `<number> <reason>`; anything else means the reader itself failed.
+        why="$(printf '%s' "${shape%%$'\n'*}" | tr -s '\t' ' ')"
+        [[ "$why" =~ ^[0-9]+\ . ]] || { printf 'guard-baseline-growth: the reader of %s failed\n' "$path" >&2; exit 2; }
+        ! unchanged "$path" || continue
+        printf 'guard-baseline-growth: %s line %s: %s; only the generator writes this file\n' "$path" "${why%% *}" "${why#* }" >&2
+        total=$((total + 1))
+        listing+="${path}:${why%% *} ${why#* }"$'\n'
+        continue
     fi
     declare -A seen=() ; n=0
     set -f

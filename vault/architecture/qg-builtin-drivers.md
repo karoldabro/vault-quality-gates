@@ -127,8 +127,13 @@ must hold `sentence-count.sh`, `prose-match.sh` and `doc-lint-patterns.tsv`.
 **Constraint: a commit cannot change what is checked.** Before it lints, the driver replaces every
 `.doc-lint` and `VAULT.md` in the measured tree with the config revision's copies. It writes empty
 root ones when that revision has none. The linter runs through `qg_sandbox_run`, open, with the child environment and
-`LC_ALL=C`. The driver refuses any measured tree but `<git-common-dir>/guard-tree`, and a config
-path under a folder linked out of that tree. A link turned into a markdown file is linted whole.
+`LC_ALL=C`. Any measured tree but `<git-common-dir>/guard-tree` is `status: error`. A link turned into
+a markdown file is linted whole.
+
+**`status: refused`:** a changed `.md`, `.doc-lint` or `VAULT.md` path holds a newline or tab, which
+the linter's report cannot carry; or the folder of a config path is now a file, a broken link or a
+link out of the tree, so the config revision's copy has no place. An edit to a file that already had
+such a name is refused too: rename it.
 
 **Limits:** the driver lints `.md` files only. doc-lint does not treat a new file with no `type:`
 outside the document folders as a document. A sentence wrapped across lines is never measured. An

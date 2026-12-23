@@ -123,18 +123,51 @@ commit_config() {  # commit_config <quality/config text> -> QG_CONFIG_REV is the
     [[ "$QG_ERROR" == *'runner= is not allowed'* ]]
 }
 
-@test "a planted earlier flutter on PATH makes a Dart driver status error, and neither it nor the pinned dart runs" {
+@test "a planted earlier flutter on PATH is refused by a Dart driver, and neither it nor the pinned dart runs" {
     mkdir -p "$WORK/planted"
     printf '%s\n' '#!/usr/bin/env bash' "touch '$WORK/planted-ran'" > "$WORK/planted/flutter"
     chmod +x "$WORK/planted/flutter"
     cp "$WORK/planted/flutter" "$WORK/planted/dart"
     PATH="$WORK/planted:$PATH" run "$ROOT/drivers/lakos.sh" run
     [ "$status" -eq 0 ]
-    [ "$(result .status)" = error ]
+    [ "$(result .status)" = refused ]
     [ "$(result .metric)" = null ]
     [[ "$(result .error)" == *'flutter on PATH is'* ]]
+    [ "$(result '.findings[0].ruleId')" = lakos.refused ]
     [ ! -e "$WORK/planted-ran" ]
     [ ! -e "$CALLS" ]
+}
+
+@test "a tracked .dart_tool and a pubspec_overrides.yaml are refused by a Dart driver" {
+    : > "$TREE/pubspec_overrides.yaml"
+    "$ROOT/drivers/lakos.sh" run > /dev/null
+    [ "$(result .status)" = refused ]
+    [[ "$(result .error)" == *'pubspec_overrides.yaml is in the measured tree'* ]]
+    rm "$TREE/pubspec_overrides.yaml"
+    mkdir -p "$REPO/.dart_tool"; printf '{}\n' > "$REPO/.dart_tool/package_config.json"
+    git -C "$REPO" add -f .dart_tool/package_config.json
+    QG_TARGET=:index "$ROOT/drivers/lakos.sh" run > /dev/null
+    [ "$(result .status)" = refused ]
+    [[ "$(result .error)" == *'.dart_tool/package_config.json is committed'* ]]
+    [ "$(calls_of 'pub get')" = 0 ]
+}
+
+@test "a missing SDK after a refusal in the same shell is status error" {
+    : > "$TREE/pubspec_overrides.yaml"
+    qg_dart_prepare lakos ratio && return 1
+    [ "$(result .status)" = refused ]
+    rm "$SDK/bin/cache/dart-sdk/bin/dart"
+    qg_dart_prepare lakos ratio && return 1
+    [ "$(result .status)" = error ]
+    [[ "$(result .error)" == *'is not a Flutter SDK'* ]]
+    # A reason the refusal did not give is a fault too, and the caller's variable decides nothing.
+    QG_REFUSED='another reason'
+    qg_fail lakos ratio 'dart crashed'
+    [ "$(result .status)" = error ]
+    rm "$TREE/pubspec_overrides.yaml"
+    QG_REFUSED="guard_flutter_root ${SDK} is not a Flutter SDK: no bin/flutter or bin/cache/dart-sdk/bin/dart" \
+        "$ROOT/drivers/lakos.sh" run > /dev/null
+    [ "$(result .status)" = error ]
 }
 
 @test "qg_dart_packages refuses a pubspec_overrides.yaml in the tree before pub get runs" {

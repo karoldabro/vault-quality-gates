@@ -23,14 +23,6 @@ Keywords: `unmeasurable`, `could not run`, `guard_gate`, `qg_print_refusal`, `qg
 
 ## Open & deferred
 
-- needs the operator: these checks refuse on purpose by reporting that they could not run, so at
-  commit each now prints a warning: `bin/guard-baseline-growth.sh` (a baseline line outside the
-  generator's shape), `drivers/checkstyle.sh` (a committed `report=` file), `lib/qg-dart.sh` (a
-  `flutter` planted earlier on `PATH`), `migrations/recycling-api/in-tree.sh` (`lock_check_tools`)
-  and `migrations/recycling_mobile_app/commit-lint.sh` (`pubspec_overrides.yaml` in the tree).
-  recycling-api runs `baseline-growth`, `baseline-growth-coupling` and `baseline-growth-strict` at
-  commit only. Decide before the main checkout takes `origin/main`: accept the warning, or have
-  each check report a measured finding, which the gate scores `worse`.
 - deferred: a commit that passed with the warning holds the pass record `ok`, so
   `guard.sh verify --skip-passed` never measures it again. Owner: `lib/guard-hook.sh`
   `guard_commit_hook` and `lib/guard-commit.sh` `guard_verify`. Trigger: the first repaired check
@@ -116,7 +108,7 @@ Keywords: `unmeasurable`, `could not run`, `guard_gate`, `qg_print_refusal`, `qg
 | decision | reason | record |
 |----------|--------|--------|
 | At commit and verify a row whose status is `unmeasurable` prints a warning and never changes the exit; a push row that could not run keeps exit 2 | a broken check is a fault to repair, not a fault of the commit; a push gate is the last measurement | `vault/decisions/ADR-002-commit-rows-that-cannot-run-warn.md` |
-| A check that reports `unmeasurable` on purpose warns at commit like any other | the gate reads one status and cannot tell a refusal from a fault; see Open & deferred | `vault/decisions/ADR-002-commit-rows-that-cannot-run-warn.md` |
+| A check that stops on purpose refuses through a status of its own, `refused` | `unmeasurable` cannot tell a refusal from a fault; work items: `vault/plans/2026-12-23-0930-refusing-checks-refuse-at-commit.md` | `vault/decisions/ADR-002-commit-rows-that-cannot-run-warn.md` |
 | A commit that passed with the warning keeps the pass record `ok` | the commit hooks read the gate's exit code only | local |
 | The row keeps the status `unmeasurable` in `RESULTS.txt`, `REPORT.md` and `qg run commit --json` | the report must still say the row was not measured | local |
 | The warning prints each row as the refusal does: `<id> could not run: <reason>` | people and agent-control already read that line | local |

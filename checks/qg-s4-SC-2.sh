@@ -12,14 +12,14 @@ qg_cases \
     qg-dart.bats \
     "qg_dart_env pins QG_FLUTTER and QG_DART by absolute path, exports FLUTTER_ROOT and drops PUB_CACHE and XDG_CACHE_HOME" \
     "qg_dart_env refuses a flutter on PATH that is another file, naming both" \
-    "a planted earlier flutter on PATH makes a Dart driver status error, and neither it nor the pinned dart runs" \
+    "a planted earlier flutter on PATH is refused by a Dart driver, and neither it nor the pinned dart runs" \
     "qg_dart_packages refuses a pubspec_overrides.yaml in the tree before pub get runs" \
     "qg_dart_packages under :index refuses a .dart_tool path staged in the index, before pub get" \
     "qg_dart_prepare runs dart pub get --offline --enforce-lockfile inside QG_TREE without the caller's PUB_CACHE, XDG_CACHE_HOME or FLUTTER_ROOT" \
     "an offline pub get failure is an error naming the step, its last 5 lines and the fix" \
     "qg_dart_config_key reads guard_flutter_root at QG_CONFIG_REV, never the working tree or the index" \
     -- qg-driver-flutter-test.bats \
-    "flutter gets test --no-pub --coverage --coverage-path <private dir>/lcov.info --machine, in the tree, after an offline pub get" \
+    "flutter gets test --no-pub --coverage --machine --coverage-path <private dir>/lcov.info, in the tree, after an offline pub get" \
     -- qg-migration-mobile-lint.bats \
     "without guard_flutter_root at the config revision it fails at step 2 and no SDK runs" \
     "a flutter on PATH that is not the pinned SDK fails at step 2, naming both" \

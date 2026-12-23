@@ -81,7 +81,8 @@ a release date or it is not made.
   **refuse** the commit when a row whose `on` holds `commit` is worse. The refusal prints each
   row's `why`, its findings, its output and how to pass. A pass writes a pass record. A `warn`
   row's findings print under `vault-guard: warnings` and never refuse the commit. A row that could
-  not run prints `<id> could not run: <reason>` as a warning and never refuses the commit.
+  not run prints `<id> could not run: <reason>` as a warning and never refuses the commit. A check
+  that stops because something would switch it off refuses, a `warn` row included.
 - No hook runs on `git push`: a push is never measured on the client. The factory runs
   `guard.sh release` on its own builds; `qg hooks install` deletes a `pre-push` an earlier version wrote.
 - **A baseline only gets tighter.** No `checks.tsv` row can drop this check. A `quality/baseline.tsv`
@@ -122,7 +123,7 @@ people bypass it. Slow rows carry `on: push:<glob>` or `on: baseline`.
 | `lib/qg-refusal.sh` | the refusal text and `qg-last/REFUSAL.txt` |
 | `lib/qg-explain.sh`, `lib/qg-doctor.sh`, `lib/qg-migrate.sh` | `qg explain`; `qg doctor`; `qg migrate` and `qg init` |
 | `lib/guard-commit.sh`, `lib/guard-tree.sh`, `lib/guard-diff.sh`, `lib/guard-pass.sh` | the commit gate and its built-in checks, the measured tree copy, added-line diffs, parents and pass records |
-| `lib/guard-baseline-neon.awk`, `lib/guard-baseline-phpmd.awk` | baseline entry keys, and the generator-shape check that makes a hand-edited baseline unmeasurable |
+| `lib/guard-baseline-neon.awk`, `lib/guard-baseline-phpmd.awk` | baseline entry keys, and the generator-shape check that makes a hand-edited baseline count as growth |
 | `lib/guard-hook.sh`, `lib/guard-override.sh` | the hook bodies; the human-only override, its token and its log |
 | `lib/guard-report.sh`, `lib/guard-status.jq` | `status.json` under six fixed category keys, `REPORT.md` under four headings |
 | `lib/guard-install.sh` | `hooks install`, `remove` and `status`, with `--claude` and `--user`; git hooks marker-guarded |

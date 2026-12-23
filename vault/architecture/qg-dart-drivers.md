@@ -16,19 +16,19 @@ says, unless a section below states otherwise.
 ## What the Dart-tool drivers share: `lib/qg-dart.sh`
 
 `dart-analyze`, `dart-format`, `dart-code-linter`, `layerlens`, `lakos`, `flutter-test` and
-`mutation-test` source `lib/qg-dart.sh`. `copydetect`, `grep-count`, `checkstyle` and `dart-lock` run no
-Dart tool and do not source it.
+`mutation-test` source `lib/qg-dart.sh`. `checkstyle` sources it for the two steps that refuse.
+`copydetect`, `grep-count` and `dart-lock` run no Dart tool and do not source it.
 
-| step | function | what it does | `status: error` when |
+| step | function | what it does | `status: error` when, or `refused` where the cell says so |
 |---|---|---|---|
 | read the SDK path | `qg_dart_config_key guard_flutter_root` | calls the kit's `qg_kit_config_key`, which reads the key through `lib/qg-config.sh` at `QG_CONFIG_REV`; an empty `QG_CONFIG_REV` is a first commit and reads the index | the key is absent or empty |
 | refuse a runner | `qg_dart_env` | a Dart row runs the pinned SDK itself | the row sets `runner=` |
 | pin the SDK | `qg_dart_env` | sets `QG_DART=<root>/bin/cache/dart-sdk/bin/dart`; every tool runs by that absolute path | `<root>/bin/flutter` or that file is missing or not executable |
-| check `PATH` | `qg_dart_env` | resolves `command -v flutter` with `readlink -f`; no `flutter` on `PATH` is allowed | `flutter` on `PATH` is another file than `<root>/bin/flutter` |
+| check `PATH` | `qg_dart_path_check` | resolves `command -v flutter` with `readlink -f`; no `flutter` on `PATH` is allowed | refused: `flutter` on `PATH` is another file than `<root>/bin/flutter` |
 | shim `flutter` | `qg_dart_env` | sets `QG_FLUTTER` to a shim that runs the SDK's tool snapshot, and puts its folder first on `PATH` (`vault/architecture/qg-sandbox.md`) | the shim cannot be written |
 | drop the caller's environment | `qg_dart_env` | unsets `PUB_CACHE`, `XDG_CACHE_HOME` and `FLUTTER_ROOT`, then exports `FLUTTER_ROOT` and `QG_SANDBOX_SDK` as `<root>` | — |
-| refuse repo-chosen packages | `qg_dart_packages` | checks `QG_TREE/pubspec_overrides.yaml`, and `.dart_tool` with `git ls-files` (`:index`) or `git ls-tree` (`QG_TARGET`) | the overrides file exists, or any `.dart_tool` path is tracked |
-| resolve packages | `qg_dart_packages` | runs `dart pub get --offline --enforce-lockfile` inside `QG_TREE`, so a `pubspec.yaml` `dependency_overrides` entry the lock does not record is refused | resolution fails; the error carries its last 5 lines and the fix |
+| refuse repo-chosen packages | `qg_dart_tree_check` | checks `QG_TREE/pubspec_overrides.yaml`, and `.dart_tool` with `git ls-files` (`:index`) or `git ls-tree` (`QG_TARGET`) | refused: the overrides file exists, or any `.dart_tool` path is tracked |
+| resolve packages | `qg_dart_packages` | runs `dart pub get --offline --enforce-lockfile` inside `QG_TREE`, so a `pubspec.yaml` `dependency_overrides` entry the lock does not record fails too | resolution fails; the error carries its last 5 lines and the fix |
 | isolate commit code | `qg_isolated <argv>` | runs the tool in `QG_TREE` through `qg_sandbox_run`, which kills its process group after it exits; a process that starts its own session is not reached | the sandbox did not start the tool |
 
 `qg_dart_prepare <driver> <unit>` runs `qg_dart_env`, then `qg_dart_packages`, and writes the error.
@@ -81,10 +81,11 @@ nothing. The findings list holds at most 200 entries, 50 for `flutter-test`; `me
 | `checkstyle` | `runner=<repo path>`, `report=<tree path>`, `lines=added` | `runner`, `report` | — |
 | `dart-lock` | `packages=<name,name>`, `lock=<repo path>` | `packages` | `lock=pubspec.lock` |
 
-**`dart-analyze` nested options:** the driver lists every `analysis_options.yaml` in the tree except
-the root one, skipping `.dart_tool`, `build` and `.git`. Each one missing from `options-allow=` is
-`status: error`, because it would apply looser rules to its folder. Name it tree-relative, such as
-`tool/givore_lints/analysis_options.yaml`.
+**`dart-analyze` nested options:** the driver lists every `analysis_options.yaml` in the tree, links
+included, except the root one, skipping `.dart_tool`, `build` and `.git`. Each one missing from
+`options-allow=` is `status: refused`: it would apply looser rules to its folder. Name it
+tree-relative, such as `tool/givore_lints/analysis_options.yaml`. Under `files=changed` the check runs
+when the commit changes a `.dart` file or an `analysis_options.yaml`.
 
 **`dart-analyze` `code=`:** codes compare lower-cased, and each finding's `ruleId` is the lower-cased code.
 
@@ -122,8 +123,9 @@ folder name is `status: error`.
 | the `dependency_overrides:` section of `pubspec.yaml` differs | 1 |
 | an unnamed hosted package changes version | 0 |
 
-A lock missing at a base or the target, a lock line in any form but pub's block form, or an empty
-`QG_BASES`, is `status: error`. Name every tool
+A target lock that is missing, or holds a line in any form but pub's block form, is `status: refused`;
+it is `status: error` when a base holds the lock in that same state. The same fault at a base, or an
+empty `QG_BASES`, is `status: error`. Name every tool
 package in `packages=`, and every package an `include:` in `analysis_options.yaml` loads. A hosted
 transitive bump of an unnamed package is not seen; `pubspec.lock` holds no dependency graph.
 
@@ -146,8 +148,9 @@ The runner reads the changed paths from `$QG_FILES` and writes `report=` inside 
 | case | result |
 |---|---|
 | `bin=` or `-- <argv>` in the row | `status: error` |
-| `report=` is tracked in the index (`:index`) or at `QG_TARGET` | `status: error` |
-| the runner exits non-zero | `status: error` |
+| `report=` is tracked in the index (`:index`) or at `QG_TARGET`, or a folder above it is a link in the tree | `status: refused` |
+| `guard_flutter_root` is set; a `.dart` file, `pubspec_overrides.yaml` or a `.dart_tool` path changed; and `qg_dart_path_check` or `qg_dart_tree_check` refuses | `status: refused`; the runner never starts |
+| the runner exits non-zero, whatever its reason | `status: error` |
 | `report=` is missing, empty or not well-formed XML | `status: error` |
 
 **The driver never deletes `report=`.** The runner owns it: it may reuse a report an earlier row of

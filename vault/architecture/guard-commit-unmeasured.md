@@ -14,7 +14,8 @@ makes the push gate exit 2. The decision and its cost: `vault/decisions/ADR-002-
 A row could not run when its driver or command yields no number: the tool is missing or crashed, the
 driver wrote no `result.json` or reported `status: error`, the parser printed no number, or the
 guard-tree lock stayed held or the tree copy failed. The engine records the row with status
-`unmeasurable` and its reason.
+`unmeasurable` and its reason. A driver that stops on purpose reports `status: refused`, which is a
+worse row and refuses (`vault/architecture/qg-driver-contract.md`, "Who decides pass or fail").
 
 ## Exit codes
 
@@ -59,7 +60,7 @@ the warning, the commit refusal and the push refusal alike.
 | case | what happens |
 |---|---|
 | a change breaks the tool or the input of a commit row, so the row cannot run | the commit passes with the warning |
-| a check fails on purpose: `bin/guard-baseline-growth.sh` on a baseline line outside the generator's shape, `drivers/checkstyle.sh` on a committed `report=` file, `lib/qg-dart.sh` on a `flutter` planted earlier on `PATH` | the row is `unmeasurable`: a warning at commit, exit 2 in the push gate |
+| a `shell` row's command, or a runner, exits non-zero to refuse a change | it reads as a fault, so the commit passes with the warning; make the command print a number over the row's `threshold`, or write a repo driver that reports `status: refused` |
 | a check has a commit row and no push row | nothing refuses while the row cannot run; give the check a push row |
 | a repo runs no push gate | nothing refuses: no git hook runs on a push, so the push rows run only where `guard.sh release` or `qg run push` is called, such as a CI job |
 | a reader skips commits whose pass record is `ok` | a commit that passed with the warning is not measured again after the check is repaired; `guard.sh verify <sha>^!` measures it |

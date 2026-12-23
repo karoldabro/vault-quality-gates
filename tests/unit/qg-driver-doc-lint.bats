@@ -399,16 +399,35 @@ rules() { result '[.findings[].ruleId] | sort | join(",")'; }
     [ "$(cat "$WORK/outside")" = outside ]
 }
 
-@test "a folder staged as a link out of the tree, holding a config path, refuses the row and writes nothing there" {
+@test "a config path under a symlinked folder is refused, and nothing is written there" {
     mkdir -p "$WORK/elsewhere" && printf 'DUP1\n' > plans/.doc-lint && commit_all skip
     git rm -q -r plans
     ln -s "$WORK/elsewhere" plans
     printf 'LINT:LONG1 long\n' >> support/guide.md
     git add plans support/guide.md
     measure
-    [ "$(result .status)" = error ]
+    [ "$(result .status)" = refused ]
     [[ "$(result .error)" == *'symlinked folder'* ]]
     [ ! -e "$WORK/elsewhere/.doc-lint" ]
+}
+
+@test "a config path whose folder became a file or a broken link is refused" {
+    printf 'DUP1\n' > plans/.doc-lint && commit_all skip
+    git rm -q -r plans
+    printf 'LINT:LONG1 long\n' >> support/guide.md
+    printf 'a file\n' > plans
+    git add plans support/guide.md
+    measure
+    [ "$(result .status)" = refused ]
+    [[ "$(result .error)" == 'the folder of plans/.doc-lint is a file or a broken link'* ]]
+    rm plans && ln -s nowhere plans && git add plans
+    measure
+    [ "$(result .status)" = refused ]
+    # Deleting the folder with its config leaves no obstacle: the deletion itself is what counts.
+    git rm -q --cached plans && rm plans
+    measure
+    [ "$(result .status)" = measured ]
+    [ "$(rules)" = doc-lint.LONG1,doc-lint.SKIPFILE ]
 }
 
 @test "a folder named VAULT.md or .doc-lint counts as doc-lint.SKIPFILE and is removed before the lint" {
@@ -438,12 +457,30 @@ rules() { result '[.findings[].ruleId] | sort | join(",")'; }
     [ "$(result '.findings[0].file')" = 'plans/a  [b.md' ]
 }
 
-@test "a changed path holding a newline is status error" {
+@test "a changed markdown path holding a newline is refused" {
     printf 'LINT:LONG1 x\n' > "plans/a"$'\n'"b.md"
     git add plans
     measure
-    [ "$(result .status)" = error ]
+    [ "$(result .status)" = refused ]
     [[ "$(result .error)" == *'newline or tab'* ]]
+    # A settings file under such a folder too.
+    git reset -q --hard
+    mkdir -p "plans/x"$'\t'"y" && printf 'LONG1\n' > "plans/x"$'\t'"y/.doc-lint"
+    git add plans
+    measure
+    [ "$(result .status)" = refused ]
+}
+
+@test "a deleted path or a picture whose name holds a tab is not refused" {
+    printf 'old\n' > "plans/a"$'\t'"b.md"; printf 'png\n' > "plans/a"$'\t'"b.png"
+    commit_all odd
+    git rm -q "plans/a"$'\t'"b.md"
+    printf 'png\n' > "plans/c"$'\t'"d.png"
+    printf 'LINT:LONG1 long\n' >> support/guide.md
+    git add plans support/guide.md
+    measure
+    [ "$(result .status)" = measured ]
+    [ "$(rules)" = doc-lint.LONG1 ]
 }
 
 @test "a parent lint that exits above 1 is status error" {
