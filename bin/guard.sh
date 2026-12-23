@@ -38,7 +38,9 @@ export GIT_NO_REPLACE_OBJECTS=1
 #   guard.sh hooks install [--claude]|remove [--claude]|status
 #                                --user forms run through qg, which holds the caller's PATH
 #
-# Exit 0 measured and acceptable, 1 measured and worse, 2 could not measure.
+# Exit 0 measured and acceptable, 1 measured and worse, 2 could not measure. `commit` and
+# `verify` exit 2 only when the gate configuration cannot be read: a row that could not run is
+# printed there as a warning and refuses nothing. `release` exits 2 for such a row.
 #
 # GUARD_SHA pins the commit to measure, through a detached worktree, so an unrelated
 # edit in the working tree cannot change what the gate reads.

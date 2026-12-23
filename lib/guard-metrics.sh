@@ -2,8 +2,10 @@
 # Reads quality/checks.tsv, runs each row, compares the number it yields, and renders
 # the result. Sourced by bin/guard.sh; defines no behaviour of its own on load.
 #
-# Exit codes are the same everywhere: 0 measured and acceptable, 1 measured and worse,
-# 2 could not measure. A check that could not run is never recorded as passing.
+# A row returns 0 measured and acceptable, 1 measured and worse, 2 could not run. A row that
+# could not run is recorded `unmeasurable`, never as passing. The push gate exits with the worst
+# row. The commit gate exits 1 for a worse row only and prints a row that could not run as a
+# warning; its exit 2 means the configuration could not be read (lib/guard-commit.sh).
 #
 # File formats: vault/architecture/guard-file-formats.md.
 

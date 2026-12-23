@@ -95,6 +95,11 @@ qg_explain() {
     [ -z "$dexplain" ] || printf '\nWhat the driver says:\n%s\n' "$(sed 's/^/  /' <<<"$dexplain")"
 
     printf '\nHow to pass:\n'
+    # A row that could not run has no finding to fix: the check itself needs the repair.
+    if [ -n "$results" ] && [ "$status" = unmeasurable ]; then
+        printf '  The last run could not run this row. Repair the check: the tool, its configuration or the\n'
+        printf '  environment named above. Until then a commit prints a warning and a push is refused.\n'
+    fi
     printf '  1. Fix the findings in the code, git add, and %s again. qg run %s --only %s checks without committing.\n' \
         "$event" "$event" "$id"
     if qg_agent; then

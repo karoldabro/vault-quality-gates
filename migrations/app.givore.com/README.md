@@ -95,7 +95,7 @@ commit gate refuses that commit.
 
 - **No hook runs the test suite.** `tests-failing`, `coverage` and `coverage-age-days` read the reports
   the last `pnpm guard:suite` left behind. When they are older than 7 days the push is refused.
-- **An unmeasurable row refuses.** A tool that crashed, an exit code its driver calls an error, a report
+- **An unmeasurable row refuses a push and warns at commit.** A tool that crashed, an exit code its driver calls an error, a report
   left from an earlier run or an empty report never scores as clean.
 - **The commit rows need the main checkout's `node_modules` and `.nuxt`.** Under commit,
   `quality/bin/in-node.sh` links the first into the staged tree and copies the second over any `.nuxt`

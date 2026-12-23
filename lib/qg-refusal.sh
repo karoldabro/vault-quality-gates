@@ -2,11 +2,15 @@
 # The refusal a person or an agent reads when a commit or push is refused. Sourced by
 # lib/guard-metrics.sh; defines functions only.
 #
-# Order: one summary line per failing row; a first line saying nothing in the code was measured
-# when no failing row was measured; per row its `why`, the reproduce command and `qg explain`;
-# the findings; each distinct output tail once, naming its rows; how to pass. The text is capped
-# at QG_REFUSAL_MAX characters (the agent factory keeps the last 4000) and written whole to
+# Order: one summary line per failing row; at commit, the rows that could not run, which refuse
+# nothing there; a first line saying nothing in the code was measured when no failing row was
+# measured; per row its `why`, the reproduce command and `qg explain`; the findings; each distinct
+# output tail once, naming its rows; how to pass. The text is capped at QG_REFUSAL_MAX characters
+# (the agent factory keeps the last 4000) and written whole to
 # <git-common-dir>/qg-last/REFUSAL.txt, which `qg last` prints.
+#
+# A failing row is a `worse` row and, on a push, an `unmeasurable` row. At commit an `unmeasurable`
+# row is a broken check to repair: lib/guard-commit.sh prints it as a warning and passes.
 
 QG_REFUSAL_MAX=3500
 
@@ -51,10 +55,17 @@ qg_refusal_driver() {
     printf 'gate'
 }
 
+# qg_unmeasured_line <id> <reason> -> the line of a row that could not run, without a newline. A
+# push refusal, a commit refusal and the commit gate's warning print it in this one shape.
+qg_unmeasured_line() { printf '  %-24s could not run: %s' "$1" "$2"; }
+
+# What a row that could not run means at commit, printed under those rows.
+QG_UNMEASURED_NOTE='These rows judged nothing and refuse nothing at commit. Repair each check: qg explain <id>.'
+
 # qg_print_refusal <commit|push> <ref or -> <findings text> -> the refusal on stderr; exit 0.
 qg_print_refusal() {
     local event="$1" ref="$2" findings="$3" line id value base status detail out='' n=0 measured=0
-    local common last tails='' refopt='' qg
+    local common last tails='' refopt='' qg unrun=''
     common="$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null)"
     last="${common}/qg-last"
     qg="$(readlink -f "${GUARD_LIB_DIR}/../bin")/qg"
@@ -62,11 +73,13 @@ qg_print_refusal() {
     local -a ids=()
     for line in "${GUARD_RESULTS[@]:-}"; do
         IFS='|' read -r id value base status detail <<<"$line"
-        case "$status" in
-            worse)        ids+=("$id"); measured=1
-                          out+="$(printf '  %-24s worse: measured %s (%s)' "$id" "$value" "$detail")"$'\n' ;;
-            unmeasurable) ids+=("$id")
-                          out+="$(printf '  %-24s could not run: %s' "$id" "$detail")"$'\n' ;;
+        case "${event}:${status}" in
+            *:worse)             ids+=("$id"); measured=1
+                                 out+="$(printf '  %-24s worse: measured %s (%s)' "$id" "$value" "$detail")"$'\n' ;;
+            # Listed apart and kept out of ids: no why, no reproduce command, no output tail.
+            commit:unmeasurable) unrun+="$(qg_unmeasured_line "$id" "$detail")"$'\n' ;;
+            *:unmeasurable)      ids+=("$id")
+                                 out+="$(qg_unmeasured_line "$id" "$detail")"$'\n' ;;
         esac
     done
     [ "${#ids[@]}" -gt 0 ] || return 0
@@ -79,6 +92,7 @@ qg_print_refusal() {
     local verify_of=''
     [ "$event" = commit ] && [ "$ref" != '-' ] && [ "$ref" != ':index' ] && verify_of="${ref:0:12}"
     out="${head}"$'\n\n'"${out}"
+    [ -z "$unrun" ] || out+=$'\n''Could not run:'$'\n'"${unrun}${QG_UNMEASURED_NOTE}"$'\n'
     [ "$measured" -eq 1 ] || out+=$'\n''Nothing in your code was measured: every failing row could not run. The cause is the'$'\n''environment or a tool, not your change; the output below says what failed.'$'\n'
 
     for id in "${ids[@]}"; do

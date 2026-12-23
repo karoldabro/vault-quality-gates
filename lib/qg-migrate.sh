@@ -113,7 +113,7 @@ qg_init() {
             if flutter="$(command -v flutter)"; then
                 printf 'guard_flutter_root: %s\n' "$(dirname "$(dirname "$(readlink -f "$flutter")")")" >> quality/config
             else
-                printf 'qg init: no flutter on PATH; add guard_flutter_root: <Flutter SDK folder> to quality/config, or every Dart row refuses.\n' >&2
+                printf 'qg init: no flutter on PATH; add guard_flutter_root: <Flutter SDK folder> to quality/config, or no Dart row can run.\n' >&2
             fi
         fi
     else

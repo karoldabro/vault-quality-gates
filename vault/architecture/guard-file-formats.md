@@ -8,10 +8,10 @@ tags: [quality, gates, contract]
 
 # Gate file formats: what the engine, the drivers and the parsers read and write
 
-Each gated repo commits three tab-separated files and one key file under `quality/`. Exit codes are
-the same everywhere: 0 measured and acceptable, 1 measured and worse, 2 could not measure. A check
-that could not run is never recorded as passing. Drivers follow
-`vault/architecture/qg-driver-contract.md`.
+Each gated repo commits three tab-separated files and one key file under `quality/`. Exit codes:
+0 measured and acceptable, 1 measured and worse, 2 could not measure. A check that could not run is
+never recorded as passing; at commit it is a warning (`vault/architecture/guard-commit-unmeasured.md`).
+Drivers follow `vault/architecture/qg-driver-contract.md`.
 
 ## Parsing rules for every `.tsv` file
 
@@ -125,9 +125,9 @@ prefix ending at a `.` boundary, longest prefix winning.
 
 ## `quality/baseline.tsv`: the ratchet, and its one exit in `vault/architecture/guard-baseline-accept.md`
 
-Header: `id	value	commit	reason`. Only `kind: repo` ids appear. A non-numeric `value` is **exit 2**,
-because a row with no number must never score as clean. `reason` is `-` unless `guard.sh accept`
-wrote one. `checks.tsv` owns `direction`, `threshold` and `gate`.
+Header: `id	value	commit	reason`. Only `kind: repo` ids appear. A non-numeric `value` makes the row
+`unmeasurable`, because a row with no number must never score as clean: a push exits 2, and a commit is
+refused by `baseline-loosened`. `reason` is `-` unless `guard.sh accept` wrote one. `checks.tsv` owns `direction`, `threshold` and `gate`.
 
 **The baseline only gets tighter.** `guard_baseline_diff` reports a row as loosened when its value
 moved in the worse direction, whatever its reason. It also reports a row whose `reason` changed to
@@ -168,10 +168,10 @@ comparison would read it as zero, so a missing measurement would score as perfec
 
 ## What a refusal prints
 
-`qg_print_refusal` in `lib/qg-refusal.sh` builds the commit and push refusal, in this order: one
-line per worse or unmeasurable row; per row its `why`, a reproduce command and `qg explain <id>`;
-the findings; each distinct output tail once; then `How to pass:`. The text is capped at 3500
-characters; the `How to pass:` footer is never cut. The whole text is written to `REFUSAL.txt`.
+`qg_print_refusal` in `lib/qg-refusal.sh` builds the commit and push refusal, in this order: one line per failing row,
+which is a worse row and, on a push, a row that could not run; at commit the rows that could not run, under
+`Could not run:`; per failing row its `why`, a reproduce command and `qg explain <id>`; the findings; each distinct output
+tail once; then `How to pass:`. The text is capped at 3500 characters; the footer is never cut. The whole text is written to `REFUSAL.txt`.
 
 ## Generated files
 

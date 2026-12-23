@@ -1,7 +1,8 @@
 #!/usr/bin/env bats
 # How the engine reads a driver's result.json. Only `status: measured`, no `error`, and a numeric
-# `metric` give a value; every other shape is `unmeasurable` (exit 2), never a value of 0. The
-# row's own last output lines are kept in <git-common-dir>/qg-last/<id>/ for the refusal.
+# `metric` give a value; every other shape is `unmeasurable`, never a value of 0: the commit gate
+# prints it as a warning and exits 0. The row's own last output lines are kept in
+# <git-common-dir>/qg-last/<id>/ for the refusal.
 
 load guard-helpers
 
@@ -58,13 +59,17 @@ ok_json() { printf '{"schema":"qg.result/1","status":"measured","metric":%s,"fin
 }
 
 @test "every malformed result is unmeasurable, never 0" {
-    local r bad=''
+    local r bad='' results
+    results="$(git rev-parse --path-format=absolute --git-common-dir)/qg-last/RESULTS.txt"
     for r in '' 'not json' '[]' '{"status":"measured","metric":null,"error":null}' \
              '{"status":"measured","metric":"3","error":null}' '{"status":"measured","metric":true,"error":null}' \
              '{"status":"measured","error":null}' '{"status":"error","metric":0,"error":null}' \
              '{"status":"measured","metric":0,"error":"the tool crashed"}' '{"status":"done","metric":0,"error":null}'; do
+        rm -f "$results"
         RESULT="$r" run guard_commit
-        [ "$status" -eq 2 ] && [[ "$output" == *'probe-row'*'could not'* ]] || bad+=$'\n'"[$r] -> $status"
+        # The row holds no value and the status says so; the commit gate warns and exits 0.
+        [ "$status" -eq 0 ] && [[ "$output" == *'probe-row'*'could not run: '* ]] \
+            && grep -q '^probe-row|-|-|unmeasurable|' "$results" || bad+=$'\n'"[$r] -> $status"
     done
     unset RESULT
     run guard_commit
@@ -74,9 +79,10 @@ ok_json() { printf '{"schema":"qg.result/1","status":"measured","metric":%s,"fin
     [ -z "$bad" ] || { printf '%s\n' "$bad"; return 1; }
 }
 
-@test "the error text a driver reports reaches the refusal" {
+@test "the error text a driver reports reaches the warning" {
     RESULT='{"status":"error","metric":null,"error":"vendor/ does not match composer.lock"}' run guard_commit
-    [[ "$output" == *'vendor/ does not match composer.lock'* ]]
+    [ "$status" -eq 0 ]
+    [[ "$output" == *'probe-row'*'could not run: '*'vendor/ does not match composer.lock'* ]]
 }
 
 @test "the last 20 output lines and the result are kept in qg-last/<id>" {

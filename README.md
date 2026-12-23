@@ -4,8 +4,10 @@ A plugin for the [vault knowledge framework](https://github.com/karoldabro/vault
 commit that adds a violation**, measured on exactly the tree being committed, and **refuses a push
 when a measured metric is worse than its limit or its committed baseline**.
 
-Exit codes are the same everywhere: 0 measured and acceptable, 1 measured and worse, 2 could not
-measure. A check that could not run is never recorded as passing.
+Exit codes: 0 measured and acceptable, 1 measured and worse, 2 could not measure. A check that
+could not run is never recorded as passing. The push gate exits 2 for a push row that could not
+run. A commit row that could not run prints a warning and refuses nothing; the commit gate exits 2
+only when it cannot read its configuration (`vault/architecture/guard-commit-unmeasured.md`).
 
 ## If a gate refused you
 
@@ -76,9 +78,10 @@ a release date or it is not made.
 ## What it does
 
 - The `pre-commit`, `pre-merge-commit` and `pre-applypatch` hooks run `guard.sh commit` and
-  **refuse** the commit when a row whose `on` holds `commit` is worse or unmeasurable. The refusal
-  prints each row's `why`, its findings, its output and how to pass. A pass writes a pass record. A
-  `warn` row's findings print under `vault-guard: warnings` and never refuse the commit.
+  **refuse** the commit when a row whose `on` holds `commit` is worse. The refusal prints each
+  row's `why`, its findings, its output and how to pass. A pass writes a pass record. A `warn`
+  row's findings print under `vault-guard: warnings` and never refuse the commit. A row that could
+  not run prints `<id> could not run: <reason>` as a warning and never refuses the commit.
 - No hook runs on `git push`: a push is never measured on the client. The factory runs
   `guard.sh release` on its own builds; `qg hooks install` deletes a `pre-push` an earlier version wrote.
 - **A baseline only gets tighter.** No `checks.tsv` row can drop this check. A `quality/baseline.tsv`
