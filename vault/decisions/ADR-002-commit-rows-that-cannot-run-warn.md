@@ -33,16 +33,21 @@ The factory depends on the opposite at push. Its `.importlinter` sets
 4. **The commit gate still exits 2 when it cannot read its configuration.** No row ran, so nothing
    judged the commit.
 5. **A refusal for a worse row lists the rows that could not run apart**, with no step to pass.
+6. **A check that stops on purpose refuses.** When the commit, or a tool planted on the machine, would
+   switch a check off, its driver writes `status: refused`. The engine records the row `worse` and
+   refuses the commit, the verify and the push, whatever the row's `gate` cell says: the row judged
+   nothing, so there is no number to warn about. The operator chose this on 2026-12-23.
 
 The printed text, the exit codes and the records: `vault/architecture/guard-commit-unmeasured.md`.
 
 ## Consequences
 
 - A broken check stops no commit. Every commit prints the warning until the check is repaired.
-- A change can switch off the commit row that judges it, by breaking the row's tool or its input.
-  Three checks fail on purpose and now warn at commit: `bin/guard-baseline-growth.sh` exits 2 on a
-  baseline line outside the generator's shape; `drivers/checkstyle.sh` reports an error for a
-  committed `report=` file; `lib/qg-dart.sh` reports one for a `flutter` planted earlier on `PATH`.
+- A change can still switch off the commit row that judges it, by breaking the row's tool or its input
+  in a way the driver reads as a fault. A corrupt `composer.lock` in recycling-api and a `.py` file
+  that does not parse in agent-control or the factory do so today.
+- A `kind: repo` row that refuses writes no baseline value: `qg accept` and `qg baseline` cannot
+  accept a refusal.
 - No git hook runs on a push. The push gate runs only where a repo calls `guard.sh release` or
   `qg run push`, as the factory's CI does. A check with a commit row and no push row is judged
   nowhere while it cannot run.
@@ -56,6 +61,8 @@ The printed text, the exit codes and the records: `vault/architecture/guard-comm
 | repo | effect | action |
 |---|---|---|
 | every gated repo on this machine | takes effect when the main checkout of this plugin holds the change; the hook templates keep their bytes, so no `qg hooks install` is needed | none |
-| agent-control | `commit_gate` in `agent_control/quality_gate.py` and `verify_or_refuse` in `agent_control/verify_refusal.py` read `could not run` rows only on a nonzero exit; their verdicts stay the same, and their line `rows that could not run did not block` no longer prints for commit rows. `judged` in `agent_control/quality_gate.py` already passes a release whose rows could not run | read the rows on exit 0 too, from the output or from `quality-reports/status.json` |
+| agent-control | `commit_gate` in `agent_control/quality_gate.py` and `verify_or_refuse` in `agent_control/verify_refusal.py` read `could not run` rows only on a nonzero exit; their verdicts stay the same, and their line `rows that could not run did not block` no longer prints for commit rows. `judged` in `agent_control/quality_gate.py` already passes a release whose rows could not run. It also passes one whose row is worse or refused: it looks for the status `worse`, and `lib/guard-status.jq` writes `fail` | read the rows on exit 0 too, from the output or from `quality-reports/status.json`; make `judged` refuse on `fail` |
 | factory | `qg run push` in `.github/workflows/ci.yml` exits 2 for a push row that could not run, as before; the workflow pins the plugin by `QG_COMMIT` | bump `QG_COMMIT` |
-| recycling-api | `baseline-growth`, `baseline-growth-coupling` and `baseline-growth-strict` run at commit only, so a hand-shaped baseline line passes with a warning | the operator decides: accept it, or the shape check reports a measured finding |
+| recycling-api | `baseline-growth`, `baseline-growth-coupling` and `baseline-growth-strict` run at commit only. A commit that writes a baseline line its generator never writes is refused as growth | none |
+| recycling_mobile_app | `lint-refuse-new` and `lint-warn-new` refuse a commit that changes a `.dart` file when `flutter` on `PATH` is another SDK than `guard_flutter_root` | none |
+| a repo with drivers under `quality/drivers/` | `status: refused` is a legal result for them too | none |

@@ -9,11 +9,16 @@
 #   report   required: the checkstyle file the runner writes, relative to the measured tree
 #
 # The runner owns its report: it may reuse one an earlier row of the same commit wrote, and deletes it
-# when it fails. This driver never deletes it, and refuses a report the commit itself tracks.
+# when it fails. This driver never deletes it, and refuses a report the commit itself tracks, by its
+# path or through a linked folder. In a repo that sets guard_flutter_root, a change to a .dart file,
+# pubspec_overrides.yaml or .dart_tool/ is also refused before the runner starts when `flutter` on PATH
+# is another SDK or the tree chooses its own packages (lib/qg-dart.sh).
 set -uo pipefail
 export LC_ALL=C
 # shellcheck source=../lib/qg-driver-kit.sh
 . "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/../lib/qg-driver-kit.sh"
+# shellcheck source=../lib/qg-dart.sh
+. "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/../lib/qg-dart.sh"
 
 case "${1:-}" in
     describe)
@@ -34,7 +39,18 @@ case "${1:-}" in
         [ -n "${QG_RUNNER:-}" ] || { qg_fail checkstyle findings 'the engine set no QG_RUNNER for runner='; exit 0; }
         if [ "${QG_TARGET:-:index}" = ':index' ]; then tracked="$(git -C "${QG_REPO:-.}" ls-files -- "$report")"
         else tracked="$(git -C "${QG_REPO:-.}" ls-tree --name-only "$QG_TARGET" -- "$report" 2>/dev/null)"; fi
-        [ -z "$tracked" ] || { qg_fail checkstyle findings "${report} is committed; a report must come from this run"; exit 0; }
+        [ -z "$tracked" ] || { qg_refuse checkstyle findings "${report} is committed; a report must come from this run"; exit 0; }
+        # git lists nothing below a link, so a linked folder would hide a committed report.
+        dir="$report"
+        while [[ "$dir" == */* ]]; do
+            dir="${dir%/*}"
+            [ ! -L "${QG_TREE}/${dir}" ] || { qg_refuse checkstyle findings "${dir} is a link in the measured tree; ${report} must be written by this run"; exit 0; }
+        done
+        # A Dart runner stops on these two itself, but its exit code cannot say it refused.
+        qg_files '\.dart$|^pubspec_overrides\.yaml$|^\.dart_tool/'
+        if [ "${#QG_FILE_LIST[@]}" -gt 0 ] && root="$(qg_dart_config_key guard_flutter_root)" && [ -n "$root" ]; then
+            qg_dart_path_check "$root" && qg_dart_tree_check || { qg_fail checkstyle findings "$QG_ERROR"; exit 0; }
+        fi
         rc=0
         # Unconfined, but with the child environment, its own session and its process group killed after.
         QG_SANDBOX=0 qg_sandbox_run --runner "$QG_RUNNER" "$QG_TREE" "${QG_CACHE:-/tmp}" -- \

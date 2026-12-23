@@ -3,8 +3,8 @@
 #
 # -v strict=1: every line must have the shape the generator writes: the XML declaration,
 # <phpmd-baseline>, one <violation rule=".." file=".." [method=".."]/> per line,
-# </phpmd-baseline>, blank lines. Any other line makes the file unmeasurable: exit 2
-# printing "<line number> <reason>: <line>".
+# </phpmd-baseline>, blank lines. Any other line stops the reader: exit 2 printing
+# "<line number> <reason>: <line>", which bin/guard-baseline-growth.sh counts as growth.
 
 function attr(s, k) {
     return match(s, " " k "=\"[^\"]*\"") ? substr(s, RSTART + length(k) + 3, RLENGTH - length(k) - 4) : ""

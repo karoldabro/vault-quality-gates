@@ -10,8 +10,9 @@
 # differ from the base, or that only one side holds; every other package that becomes a path or git
 # package; and 1 when pubspec.yaml's dependency_overrides section differs from the base's. Both sides
 # are read from git (the index under commit), never from the measured tree, which an earlier row's
-# pub get may have rewritten. A lock missing at a base, or written in a form this parser does not
-# read, is an error. A human passes a real tool upgrade with qg override.
+# pub get may have rewritten. A commit that removes the lock, or writes it in a form this parser does
+# not read, is refused; a lock a base already holds that way is an error. A human passes a real tool
+# upgrade with qg override.
 set -uo pipefail
 export LC_ALL=C
 # shellcheck source=../lib/qg-driver-kit.sh
@@ -46,6 +47,22 @@ overrides() {
 # show <rev or empty for the index> <path> -> the file at that revision of QG_REPO.
 show() { git -C "${QG_REPO:-.}" show "${1}:${2}" 2>/dev/null; }
 
+# blob <rev or empty for the index> <path> -> its blob id there, empty when absent.
+blob() { git -C "${QG_REPO:-.}" rev-parse -q --verify "${1}:${2}" 2>/dev/null || true; }
+
+# stop <reason> -> ends the row over the measured lock: refused when the commit left the lock that way,
+# status error when a base already holds it in that very state, absent included. Reads $target, $lock
+# and $bases of the run.
+stop() {
+    local b now
+    now="$(blob "$target" "$lock")"
+    for b in $bases; do
+        [ "$(blob "$b" "$lock")" != "$now" ] || { qg_fail dart-lock packages "$1"; exit 0; }
+    done
+    qg_refuse dart-lock packages "$1"
+    exit 0
+}
+
 case "${1:-}" in
     describe)
         printf '{"name":"dart-lock","summary":"pubspec.lock: changes to the packages that judge the code, and new path or git packages","requires":["jq","git","awk"],"needs_tree":false,"sandbox":true,"writes":[]}\n' ;;
@@ -59,12 +76,12 @@ case "${1:-}" in
         lock="$(qg_kv lock)" || lock=pubspec.lock
         spec="$(dirname "$lock")/pubspec.yaml"; spec="${spec#./}"
         target="${QG_TARGET:-HEAD}"; [ "$target" != ':index' ] || target=''
-        show "$target" "$lock" > "${QG_OUT}/tree.lock" || { qg_fail dart-lock packages "${lock} is missing in the measured commit"; exit 0; }
-        show "$target" "$spec" > "${QG_OUT}/tree.yaml" || : > "${QG_OUT}/tree.yaml"
         bases="${QG_BASES:-${QG_BASE:-}}"
         [ -n "${bases// /}" ] || { qg_fail dart-lock packages 'no base to compare the lock with'; exit 0; }
+        show "$target" "$lock" > "${QG_OUT}/tree.lock" || stop "${lock} is missing in the measured commit"
+        show "$target" "$spec" > "${QG_OUT}/tree.yaml" || : > "${QG_OUT}/tree.yaml"
         entries "${QG_OUT}/tree.lock" > "${QG_OUT}/tree"
-        bad="$(grep -m1 '^!bad ' "${QG_OUT}/tree")" && { qg_fail dart-lock packages "${lock} is not in pub's block form: ${bad#!bad }"; exit 0; }
+        bad="$(grep -m1 '^!bad ' "${QG_OUT}/tree")" && stop "${lock} is not in pub's block form: ${bad#!bad }"
         overrides "${QG_OUT}/tree.yaml" > "${QG_OUT}/tree.over"
         named=",${raw},"
         worst=0

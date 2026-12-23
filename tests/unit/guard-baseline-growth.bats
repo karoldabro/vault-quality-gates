@@ -43,6 +43,20 @@ RATCHETANY="$(ratchet '.*')"
 
 stage_neon() { neon "$@" > phpstan-baseline.neon; git add phpstan-baseline.neon; }
 
+# counts_foreign <baseline> <line> [<argument>...] — the staged baseline counts 1, stderr names the
+# line, and GUARD_LIST=1 prints it as `<baseline>:<line> <reason>` with no tab left in it.
+counts_foreign() {
+    local file="$1" line="$2" count list err
+    shift 2
+    err="$WORK/growth.err"
+    count="$(growth "$@" 2>"$err")" || { echo "exit $? for ${file}:${line}: $(cat "$err")"; return 1; }
+    [ "$count" = 1 ] || { echo "counted ${count} for ${file}:${line}"; return 1; }
+    grep -qF "${file} line ${line}: " "$err" || { echo "stderr: $(cat "$err")"; return 1; }
+    list="$(GUARD_LIST=1 growth "$@" 2>/dev/null)"
+    [[ "$list" == "${file}:${line} "* ]] && [[ "$list" != *$'\t'* ]] && [ "$(wc -l <<<"$list")" -eq 1 ] \
+        || { echo "listed: ${list}"; return 1; }
+}
+
 @test "PHPStan's empty baseline form is accepted; an entry after it is refused" {
     printf 'parameters:\n\tignoreErrors: []\n' > phpstan-baseline.neon
     commit_all base
@@ -51,8 +65,7 @@ stage_neon() { neon "$@" > phpstan-baseline.neon; git add phpstan-baseline.neon;
     [ "$output" = 0 ]
     printf 'parameters:\n\tignoreErrors: []\n\t\t-\n' > phpstan-baseline.neon
     git add phpstan-baseline.neon
-    run growth
-    [ "$status" -eq 2 ]
+    counts_foreign phpstan-baseline.neon 3
 }
 
 @test "one new entry counts 1; a subset counts 0" {
@@ -170,22 +183,70 @@ stage_neon() { neon "$@" > phpstan-baseline.neon; git add phpstan-baseline.neon;
     [ "$output" = 0 ]
 }
 
-@test "a string entry, an inline map or another neon key in the target is unmeasurable" {
+@test "a string entry, an inline map or another neon key in the target counts 1 and is listed with its line" {
     neon "$A1" > phpstan-baseline.neon
     commit_all base
     local extra
     for extra in $'\t\t- \'#.*#\'' $'\t\t- {message: \'#.*#\', path: app/D.php}' $'\texcludePaths:' $'\tlevel: 0' 'includes:'; do
         { neon "$A1"; printf '%s\n' "$extra"; } > phpstan-baseline.neon
         git add phpstan-baseline.neon
-        run growth
-        [ "$status" -eq 2 ]
-        [[ "$output" == *'phpstan-baseline.neon line 9'* ]]
-        [ -z "$(grep -x '[0-9][0-9]*' <<<"$output")" ]
+        counts_foreign phpstan-baseline.neon 9
     done
     stage_neon "${A1%@1}@"
+    counts_foreign phpstan-baseline.neon 6
+    # Introducing a baseline is no growth, but one with a foreign line hides whatever it says.
+    git rm -q --cached phpstan-baseline.neon; commit_all none
+    stage_neon "$A1"
     run growth
+    [ "$output" = 0 ]
+    printf 'parameters:\n\tignoreErrors:\n\t\t- %s\n' "'#.*#'" > phpstan-baseline.neon; git add phpstan-baseline.neon
+    counts_foreign phpstan-baseline.neon 3
+}
+
+@test "a foreign line in one baseline does not hide growth in the other" {
+    neon "$A1" > phpstan-baseline.neon
+    printf '<?xml version="1.0"?>\n<phpmd-baseline>\n</phpmd-baseline>\n' > quality/phpmd-baseline.xml
+    commit_all base
+    { neon "$A1"; printf '\tlevel: 0\n'; } > phpstan-baseline.neon
+    printf '<?xml version="1.0"?>\n<phpmd-baseline>\n  <violation rule="R" file="app/A.php"/>\n</phpmd-baseline>\n' > quality/phpmd-baseline.xml
+    git add phpstan-baseline.neon quality/phpmd-baseline.xml
+    [ "$(growth 2>/dev/null)" = 2 ]
+    GUARD_LIST=1 run growth
+    [[ "$output" == *'phpstan-baseline.neon:9 '* ]]
+    [[ "$output" == *'app/A.php R  (quality/phpmd-baseline.xml)'* ]]
+}
+
+@test "a foreign line the parent already holds is not growth, and a change beside it is refused" {
+    { neon "$A1"; printf '\tlevel: 0\n'; } > phpstan-baseline.neon
+    commit_all base
+    printf 'y\n' > app/A.php; git add app/A.php
+    run growth
+    [ "$status" -eq 0 ]
+    [ "$output" = 0 ]
+    GUARD_LIST=1 run growth
+    [ -z "$output" ]
+    { neon "$A1" "$B1"; printf '\tlevel: 0\n'; } > phpstan-baseline.neon
+    git add phpstan-baseline.neon
+    counts_foreign phpstan-baseline.neon 15
+    # A merge that takes one parent's file whole did not write that line.
+    local with; with="$(git rev-parse HEAD)"
+    git reset -q --hard
+    git checkout -q -b clean; neon "$A1" > phpstan-baseline.neon; commit_all clean
+    run growth --bases "$(git rev-parse HEAD) ${with}" --target "$with"
+    [ "$output" = 0 ]
+}
+
+@test "a baseline reader that crashes exits 2, never a count" {
+    neon "$A1" > phpstan-baseline.neon
+    commit_all base
+    stage_neon "$A1" "$B1"
+    mkdir -p "$WORK/copy" "$WORK/bin"
+    cp -r /code/bin /code/lib "$WORK/copy/"
+    printf 'BEGIN { syntax error\n' > "$WORK/copy/lib/guard-baseline-neon.awk"
+    run bash "$WORK/copy/bin/guard-baseline-growth.sh" --phpstan phpstan-baseline.neon
     [ "$status" -eq 2 ]
-    [[ "$output" == *'count'* ]]
+    [[ "$output" == *'the reader of phpstan-baseline.neon failed'* ]]
+    ! grep -qx '[0-9][0-9]*' <<<"$output" || return 1
 }
 
 # long_neon <tail> — one entry whose message is a ''' block, the form PHPStan writes for
@@ -210,11 +271,10 @@ long_neon() {
     [ "$output" = 1 ]
     printf "parameters:\n\tignoreErrors:\n\t\t-\n\t\t\tmessage: '''\n\t\t\t\tnever closed\n" > phpstan-baseline.neon
     git add phpstan-baseline.neon
-    run growth
-    [ "$status" -eq 2 ]
+    counts_foreign phpstan-baseline.neon 4
 }
 
-@test "a PHPMD baseline line the generator never writes is unmeasurable" {
+@test "a PHPMD baseline line the generator never writes counts 1 and is listed with its line" {
     printf '<?xml version="1.0"?>\n<phpmd-baseline>\n  <violation rule="PHPMD\\Rule\\Design\\TooManyMethods" file="app/A.php"/>\n</phpmd-baseline>\n' > quality/phpmd-baseline.xml
     commit_all base
     local extra
@@ -222,9 +282,7 @@ long_neon() {
                  '  <violation file="app/A.php" rule="R"/>' '  <!-- note -->' '  <violation rule="R" file="app/B.php"></violation>'; do
         { printf '<?xml version="1.0"?>\n<phpmd-baseline>\n'; printf '%s\n' "$extra"; printf '</phpmd-baseline>\n'; } > quality/phpmd-baseline.xml
         git add quality/phpmd-baseline.xml
-        run growth --phpmd quality/phpmd-baseline.xml
-        [ "$status" -eq 2 ]
-        [[ "$output" == *'quality/phpmd-baseline.xml line 3'* ]]
+        counts_foreign quality/phpmd-baseline.xml 3 --phpmd quality/phpmd-baseline.xml
     done
 }
 

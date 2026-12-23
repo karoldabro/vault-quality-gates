@@ -2,10 +2,11 @@
 # Reads quality/checks.tsv, runs each row, compares the number it yields, and renders
 # the result. Sourced by bin/guard.sh; defines no behaviour of its own on load.
 #
-# A row returns 0 measured and acceptable, 1 measured and worse, 2 could not run. A row that
-# could not run is recorded `unmeasurable`, never as passing. The push gate exits with the worst
-# row. The commit gate exits 1 for a worse row only and prints a row that could not run as a
-# warning; its exit 2 means the configuration could not be read (lib/guard-commit.sh).
+# A row returns 0 measured and acceptable, 1 measured and worse or refused by its own driver, 2
+# could not run. A refused row is recorded `worse` with the value `-`. A row that could not run is
+# recorded `unmeasurable`, never as passing. The push gate exits with the worst row. The commit gate
+# exits 1 for a worse row only and prints a row that could not run as a warning; its exit 2 means
+# the configuration could not be read (lib/guard-commit.sh).
 #
 # File formats: vault/architecture/guard-file-formats.md.
 
@@ -306,6 +307,15 @@ _guard_run_row() {
     if [ "$driver" = shell ]; then value="$(guard_run_shell "$row" "$base" "$files" "$tmp" 2>"$tmp/why")" || rc=$?
     else value="$(guard_run_driver "$row" "$base" "$files" "$tmp" 2>"$tmp/why")" || rc=$?; fi
     why="$(head -c 400 "$tmp/why" | tr '\n|' '  ')"
+    # The driver refused on purpose: something would switch this check off. The row's gate, kind and
+    # direction judge a number, and there is none, so the row is worse whatever they say.
+    if [ "$rc" -eq 3 ]; then
+        why="${why% }"
+        guard_save_last "$id" "$tmp/out/result.json" "$tmp/output" "$driver" - "$why"
+        rm -rf "$tmp"
+        GUARD_RESULTS+=("${id}|-|-|worse|${why}")
+        return 1
+    fi
     if [ "$rc" -ne 0 ] || [ -z "$value" ]; then
         [ -n "$why" ] || why="$(tail -2 "$tmp/output" | tr '\n|' '  ')"
         guard_save_last "$id" "$tmp/out/result.json" "$tmp/output" "$driver" - "${why:-no value}"

@@ -71,7 +71,7 @@ the ratchet's regex (`(?:[0-9]|1[0-1])`, `[0-9]{2}` included); any other pattern
 real score, so widening it is growth. The target baseline must have the generator's shape, checked
 line by line in `lib/guard-baseline-neon.awk` and `lib/guard-baseline-phpmd.awk`: a string entry, an
 inline map, an entry without message, count or path, another neon key, or a hand-written XML element
-makes the helper exit 2 naming the line, and the row reports unmeasurable: a warning at commit.
+counts the file as 1, listed with that line; deleting the line clears it. A file a base holds unchanged is 0.
 
 Paths git would C-quote (a quote, a backslash, a control character) are unquoted before matching; a
 tab or newline inside a path prints as a space.

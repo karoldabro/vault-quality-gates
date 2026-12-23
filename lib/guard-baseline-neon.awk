@@ -8,8 +8,8 @@
 # -v strict=1: every line must have the shape the generator writes: `parameters:`,
 # `\tignoreErrors:`, `\t\t-`, then `\t\t\t` message (one string or a ''' block),
 # identifier, count and path, each once; blank lines; `#` comments before the header. Any
-# other line (a string entry, an inline map, another neon key) makes the file unmeasurable:
-# exit 2 printing "<line number> <reason>: <line>".
+# other line (a string entry, an inline map, another neon key) stops the reader: exit 2 printing
+# "<line number> <reason>: <line>", which bin/guard-baseline-growth.sh counts as growth.
 
 function maxscore(s,   k, n, d) {
     gsub(/\\d/, "[0-9]", s)

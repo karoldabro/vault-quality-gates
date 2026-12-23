@@ -16,6 +16,8 @@
 . "$(dirname "${BASH_SOURCE[0]}")/qg-sandbox.sh"
 QG_KIT_BIN="$(cd "$(dirname "${BASH_SOURCE[0]}")/../bin" && pwd)"
 QG_KIT_LIB="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# The reason of a refusal a shared step found, for qg_fail; never the caller's variable.
+QG_REFUSED=''
 
 # qg_kit_config_key <key> -> the key's value at QG_CONFIG_REV through the engine's one reader,
 # lib/qg-config.sh. An empty QG_CONFIG_REV means a first commit, which reads the index.
@@ -251,8 +253,23 @@ qg_result() {
     rm -f "$f"
 }
 
-# qg_fail <driver> <unit> <reason> -> result.json with status error and no metric.
-qg_fail() { qg_result "$1" error null "$2" - "$3"; }
+# qg_refuse <driver> <unit> <reason> -> result.json with status refused and no metric, the reason also
+# as its one finding, so the refusal and `qg explain` list it. For a check that stops because the
+# commit or a planted tool would switch it off; the row then refuses the commit. A broken tool is qg_fail.
+qg_refuse() {
+    local f="${QG_OUT}/.refusal.json"
+    jq -n --arg d "$1" --arg m "$3" \
+        '[{ruleId: "\($d).refused", file: null, line: null, level: "error", message: $m, doc: null}]' > "$f"
+    qg_result "$1" refused null "$2" "$f" "$3"
+    rm -f "$f"
+}
+
+# qg_fail <driver> <unit> <reason> -> result.json with status error and no metric; with status refused
+# when <reason> is the one a shared step kept in QG_REFUSED (lib/qg-dart.sh).
+qg_fail() {
+    if [ -n "$QG_REFUSED" ] && [ "$3" = "$QG_REFUSED" ]; then qg_refuse "$1" "$2" "$3"
+    else qg_result "$1" error null "$2" - "$3"; fi
+}
 
 # qg_need <driver> <unit> <key> -> the key's value; writes status error naming it when absent.
 qg_need() {

@@ -106,26 +106,122 @@ EOF
     [[ "$(result .error)" == *'no QG_RUNNER'* ]]
 }
 
-@test "a report= tracked in the index is status error and the runner is never called" {
+@test "a report= tracked in the index is refused and the runner is never called" {
     two_file_report
     mkdir -p build; cp "$FAKE_REPORT" "$REPORT"; git add "$REPORT"
     measure
-    [ "$(result .status)" = error ]
+    [ "$(result .status)" = refused ]
     [ "$(result .metric)" = null ]
     [[ "$(result .error)" == *"${REPORT} is committed"* ]]
+    [ "$(result '[.findings[] | "\(.ruleId) \(.file)"] | join(",")')" = 'checkstyle.refused null' ]
+    [ "$(result '.findings[0].message')" = "$(result .error)" ]
     [ ! -e "$FAKE_ARGV" ]
 }
 
-@test "a report= tracked at a QG_TARGET commit is status error; untracked at that commit it measures" {
+@test "a report= tracked at a QG_TARGET commit is refused; untracked at that commit it measures" {
     two_file_report
     mkdir -p build; cp "$FAKE_REPORT" "$REPORT"; commit_all 'track report'
     local with; with="$(git rev-parse HEAD)"
     QG_TARGET="$with" measure
-    [ "$(result .status)" = error ]
+    [ "$(result .status)" = refused ]
     [[ "$(result .error)" == *'is committed'* ]]
     [ ! -e "$FAKE_ARGV" ]
     QG_TARGET="$QG_BASES" measure
     [ "$(result .status)" = measured ]
+}
+
+@test "a report= reached through a committed folder link is refused and the runner is never called" {
+    two_file_report
+    mkdir -p fake/deep; cp "$FAKE_REPORT" fake/checkstyle.xml; cp "$FAKE_REPORT" fake/deep/checkstyle.xml
+    ln -s fake build; git add fake/checkstyle.xml fake/deep/checkstyle.xml build
+    FAKE_REUSE=1 measure
+    [ "$(result .status)" = refused ]
+    [[ "$(result .error)" == *'build is a link in the measured tree'* ]]
+    # The link may sit above the report's own folder.
+    REPORT=build/deep/checkstyle.xml
+    FAKE_REUSE=1 measure
+    [ "$(result .status)" = refused ]
+    [[ "$(result .error)" == *'build is a link in the measured tree'* ]]
+    [ ! -e "$FAKE_ARGV" ]
+}
+
+# dart_repo [<guard_flutter_root>] — the config revision names the SDK, a .dart file is staged, and an
+# executable `flutter` of its own leads PATH. The planted one records that it ran.
+dart_repo() {
+    mkdir -p "$WORK/sdk/bin" "$WORK/planted" lib
+    printf '#!/bin/sh\nexit 0\n' > "$WORK/sdk/bin/flutter"
+    printf '#!/bin/sh\ntouch %q\n' "$WORK/planted-ran" > "$WORK/planted/flutter"
+    chmod +x "$WORK/sdk/bin/flutter" "$WORK/planted/flutter"
+    [ -z "${1:-}" ] || { printf 'guard_flutter_root: %s\n' "$1" >> quality/config; git add quality/config; }
+    commit_all config
+    export QG_CONFIG_REV="$(git rev-parse HEAD)" QG_BASES="$(git rev-parse HEAD)"
+    printf 'void main() {}\n' > lib/a.dart; git add lib/a.dart
+    printf 'lib/a.dart\0' > "$WORK/files"; export QG_FILES="$WORK/files"
+    two_file_report
+}
+
+@test "with guard_flutter_root set, a planted flutter is refused and the runner is never called" {
+    dart_repo "$WORK/sdk"
+    PATH="$WORK/planted:$PATH" measure
+    [ "$(result .status)" = refused ]
+    [ "$(result .metric)" = null ]
+    [[ "$(result .error)" == *"flutter on PATH is $WORK/planted/flutter, not $WORK/sdk/bin/flutter"* ]]
+    [ ! -e "$FAKE_ARGV" ]
+    [ ! -e "$WORK/planted-ran" ]
+    # The pinned SDK on PATH, or none, is measured, and the runner sees no shim folder.
+    PATH="$WORK/sdk/bin:$PATH" measure
+    [ "$(result .status)" = measured ]
+    [ ! -e "$QG_CACHE"/qg-flutter-* ]
+}
+
+@test "with guard_flutter_root set, repo-chosen packages are refused and the runner is never called" {
+    dart_repo "$WORK/sdk"
+    : > pubspec_overrides.yaml
+    measure
+    [ "$(result .status)" = refused ]
+    [[ "$(result .error)" == *'pubspec_overrides.yaml is in the measured tree'* ]]
+    rm pubspec_overrides.yaml
+    mkdir -p .dart_tool; printf '{}\n' > .dart_tool/package_config.json; git add -f .dart_tool/package_config.json
+    measure
+    [ "$(result .status)" = refused ]
+    [[ "$(result .error)" == *'.dart_tool/package_config.json is committed'* ]]
+    [ ! -e "$FAKE_ARGV" ]
+}
+
+@test "a commit that adds only repo-chosen packages is refused; a later one without Dart is measured" {
+    dart_repo "$WORK/sdk"
+    : > pubspec_overrides.yaml
+    printf 'pubspec_overrides.yaml\0' > "$QG_FILES"
+    measure
+    [ "$(result .status)" = refused ]
+    [[ "$(result .error)" == *'pubspec_overrides.yaml is in the measured tree'* ]]
+    [ ! -e "$FAKE_ARGV" ]
+    printf 'app/a.php\0' > "$QG_FILES"
+    measure
+    [ "$(result .status)" = measured ]
+    rm pubspec_overrides.yaml
+    mkdir -p .dart_tool; printf '{}\n' > .dart_tool/package_config.json; git add -f .dart_tool/package_config.json
+    printf '.dart_tool/package_config.json\0' > "$QG_FILES"
+    measure
+    [ "$(result .status)" = refused ]
+}
+
+@test "without guard_flutter_root, or with no Dart file changed, a flutter on PATH changes nothing" {
+    dart_repo
+    PATH="$WORK/planted:$PATH" measure
+    [ "$(result .status)" = measured ]
+    rm -r build
+    dart_repo "$WORK/sdk"
+    printf 'app/a.php\0' > "$QG_FILES"
+    PATH="$WORK/planted:$PATH" measure
+    [ "$(result .status)" = measured ]
+}
+
+@test "a guard_flutter_root that is no SDK is the runner's fault to report, never a refusal" {
+    dart_repo "$WORK/gone"
+    PATH="$WORK/planted:$PATH" FAKE_RC=2 measure
+    [ "$(result .status)" = error ]
+    [[ "$(result .error)" == *'runner exited 2'* ]]
 }
 
 @test "the runner gets <tree> <cache> and an empty stdin, whatever the driver's stdin holds" {
@@ -170,7 +266,7 @@ EOF
     [ "$(result '.findings[0].file')" = 'app/a&b.php' ]
 }
 
-@test "a runner that exits 1 is status error, even when it wrote a report" {
+@test "a runner that exits nonzero is status error, never refused" {
     two_file_report
     FAKE_RC=1 measure
     [ "$(result .status)" = error ]

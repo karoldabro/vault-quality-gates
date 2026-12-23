@@ -11,7 +11,7 @@ qg_cases \
     "a worse row still refuses, and lists the row that could not run apart with no reproduce block" \
     "verify records a pass for a commit whose row could not run" \
     "verify over a range records the commit that could not be measured and refuses the worse one" \
-    "a baseline line outside the generator's shape warns at commit and refuses nothing" \
+    "a baseline line outside the generator's shape refuses the commit as growth" \
     "a non-numeric baseline value is still refused, by baseline-loosened" \
     "qg explain tells the reader to repair a row that could not run, and only that row" \
     "a push row that cannot run still refuses with exit 2" \

@@ -362,12 +362,42 @@ replace_entry() {
     [[ "$(result '.findings[1].message')" == 'app/pubspec.yaml: dependency_overrides differs'* ]]
 }
 
-@test "a lock missing in the measured commit is status error with metric null" {
+@test "a lock missing in the measured commit is refused with metric null" {
     git -C "$REPO" rm -q --cached pubspec.lock
     measure
-    [ "$(result .status)" = error ]
+    [ "$(result .status)" = refused ]
     [ "$(result .metric)" = null ]
     [[ "$(result .error)" == *'pubspec.lock is missing in the measured commit'* ]]
+}
+
+@test "a commit QG_TARGET with an unreadable lock is refused, whatever the index holds" {
+    local bad
+    replace_entry args '  args: {source: hosted, version: "2.7.0"}'
+    ( cd "$REPO" && commit_all flow )
+    bad="$(git -C "$REPO" rev-parse HEAD)"
+    git -C "$REPO" checkout -q "$BASE" -- pubspec.lock
+    QG_TARGET="$bad" measure
+    [ "$(result .status)" = refused ]
+    [[ "$(result .error)" == *"not in pub's block form"* ]]
+}
+
+@test "an unreadable lock a parent already holds is status error, never refused" {
+    replace_entry args '  args: {source: hosted, version: "2.7.0"}'
+    ( cd "$REPO" && commit_all flow )
+    export QG_BASES="$(git -C "$REPO" rev-parse HEAD)"
+    measure
+    [ "$(result .status)" = error ]
+    [[ "$(result .error)" == *"not in pub's block form"* ]]
+    # One of two parents is enough: a merge that takes its file whole did not write it.
+    export QG_BASES="$BASE $QG_BASES"
+    measure
+    [ "$(result .status)" = error ]
+    # The same for a lock no parent holds any more.
+    ( cd "$REPO" && git rm -q pubspec.lock && commit_all gone )
+    export QG_BASES="$(git -C "$REPO" rev-parse HEAD)"
+    measure
+    [ "$(result .status)" = error ]
+    [[ "$(result .error)" == *'is missing in the measured commit'* ]]
 }
 
 @test "a lock missing at a base is status error naming that base" {
@@ -402,10 +432,10 @@ replace_entry() {
     [[ "$(result .error)" == *'packages='* ]]
 }
 
-@test "a flow-style entry in the measured lock is status error, not a count" {
+@test "a flow-style entry in the measured lock is refused, not a count" {
     replace_entry lakos '  lakos: {dependency: "direct dev", source: hosted, version: "2.0.7"}'
     measure
-    [ "$(result .status)" = error ]
+    [ "$(result .status)" = refused ]
     [ "$(result .metric)" = null ]
     [[ "$(result .error)" == *"not in pub's block form"*'lakos: {'* ]]
 }
@@ -420,9 +450,9 @@ replace_entry() {
     [[ "$(result .error)" == *"at ${QG_BASES} is not in pub's block form"* ]]
 }
 
-@test "an entry with no source line is status error" {
+@test "an entry with no source line is refused" {
     edit '/^  lakos:/,/version:/{/source: hosted/d}'
     measure
-    [ "$(result .status)" = error ]
+    [ "$(result .status)" = refused ]
     [[ "$(result .error)" == *'lakos has no source'* ]]
 }
